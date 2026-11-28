@@ -59,16 +59,19 @@ def _load_tdx_attest_library(attest_library_path: str):
 
 class _TdxReportData(ctypes.Structure):
     _pack_ = 1
+    _layout_ = "ms"
     _fields_ = [("d", ctypes.c_uint8 * 64)]
 
 
 class _TdxReport(ctypes.Structure):
     _pack_ = 1
+    _layout_ = "ms"
     _fields_ = [("d", ctypes.c_uint8 * 1024)]
 
 
 class _TdxRtmrEvent(ctypes.Structure):
     _pack_ = 1
+    _layout_ = "ms"
     _fields_ = [
         ("version", ctypes.c_uint32),
         ("rtmr_index", ctypes.c_uint64),
