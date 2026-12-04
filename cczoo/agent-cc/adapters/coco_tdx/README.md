@@ -12,26 +12,33 @@ outbound access to the image registry and model API endpoint.
 
 ### 1. Prepare the CoCo TDX environment
 
-Run this section once before deploying either OpenClaw or NanoBot. The
-`docker run` command starts the Asterinas-maintained CoCo container; the
-workload containers are launched later as Kubernetes Pods inside its TDX
-runtime.
-
-On the **host**, start the CoCo container with an interactive shell:
+Run this section once before deploying either OpenClaw or NanoBot. Build the
+selectable CoCo runtime image from the repository root; it uses the optimized
+VMM sources pinned by this repository and supports either `tdvm` or `td-shim`.
 
 ```bash
-# Override these defaults if the cluster uses different Service or Pod CIDRs.
+export VMM="${VMM:-qemu}"
+export BOOT_MODE="${BOOT_MODE:-tdvm}"
+export COCO_IMAGE="${COCO_IMAGE:-coco-tdx:${VMM}-${BOOT_MODE}}"
+export COCO_CONTAINER="${COCO_CONTAINER:-coco-tdx}"
+
+docker build \
+  -f cczoo/agent-cc/adapters/coco_tdx/runtime-image/Dockerfile \
+  --build-arg VMM="$VMM" \
+  --build-arg BOOT_MODE="$BOOT_MODE" \
+  -t "$COCO_IMAGE" .
+```
+
+Start the locally built container on the **host**:
+
+```bash
 export K8S_SERVICE_CIDR="${K8S_SERVICE_CIDR:-10.96.0.0/12}"
 export K8S_POD_CIDR="${K8S_POD_CIDR:-10.244.0.0/16}"
 DOCKER_BRIDGE_CIDR="$(docker network inspect bridge \
   --format '{{(index .IPAM.Config 0).Subnet}}')"
-
-# Keep loopback, Docker bridge, and Kubernetes traffic off the proxy.
 export NO_PROXY="localhost,127.0.0.1,::1,$DOCKER_BRIDGE_CIDR,$K8S_SERVICE_CIDR,$K8S_POD_CIDR"
 export no_proxy="$NO_PROXY"
-export COCO_CONTAINER="${COCO_CONTAINER:-asterinas-coco-tdx}"
 
-docker pull asterinas/coco:0.18.0-20260603
 docker run -it \
   --name "$COCO_CONTAINER" \
   --privileged \
@@ -39,11 +46,15 @@ docker run -it \
   --device /dev/kvm \
   --device /dev/vhost-vsock \
   --tmpfs /var/lib/containerd/tmpmounts:rw,size=8g \
-  --tmpfs /var/lib/containerd-nydus:rw,size=8g \
   -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \
   -e http_proxy -e https_proxy -e no_proxy \
-  asterinas/coco:0.18.0-20260603 bash
+  "$COCO_IMAGE"
 ```
+
+See [runtime-image/README.md](runtime-image/README.md) for all four VMM/boot
+combinations and the selected runtime paths. The image installs the runtime
+assets but intentionally leaves Kubernetes bootstrap policy to the deployment
+host.
 
 Inside the **CoCo container**, select its Kubernetes configuration:
 
@@ -51,13 +62,23 @@ Inside the **CoCo container**, select its Kubernetes configuration:
 export KUBECONFIG=/etc/kubernetes/super-admin.conf
 ```
 
-Then bootstrap Kubernetes and verify the node and Linux TDX RuntimeClass:
+After bootstrapping the local Kubernetes node with the site's kubeadm policy,
+register the selected handler with a RuntimeClass and verify it:
 
 ```bash
-# Init Kubernetes env
-/opt/coco/setup-coco-k8s.sh
+cat <<'EOF' | kubectl apply -f -
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: kata-selected
+handler: kata-selected
+overhead:
+  podFixed:
+    memory: 130Mi
+EOF
+
 kubectl get nodes
-kubectl get runtimeclass kata-qemu-tdx-linux
+kubectl get runtimeclass kata-selected
 ```
 
 Keep Terminal A attached to the CoCo container. In Terminal B on the host, run
@@ -65,7 +86,7 @@ Keep Terminal A attached to the CoCo container. In Terminal B on the host, run
 same container name used in Terminal A:
 
 ```bash
-export COCO_CONTAINER="${COCO_CONTAINER:-asterinas-coco-tdx}"
+export COCO_CONTAINER="${COCO_CONTAINER:-coco-tdx}"
 ```
 
 Before deploying an agent, configure the guest registry mirror with an
@@ -78,18 +99,17 @@ REGISTRY_ADDRESS="$(docker network inspect bridge \
   --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}'):5000"
 CONTAINER_NAME="$COCO_CONTAINER" \
   REGISTRY_ADDRESS="$REGISTRY_ADDRESS" \
-  LINUX_INITRD=/opt/coco/prebuilt/asterinas-coco/kata-containers-initrd.img \
+  LINUX_INITRD=/opt/kata/share/kata-containers/kata-containers-initrd.img \
   bash cczoo/agent-cc/adapters/nano_bot/scripts/configure_guest_registry_mirror.sh
 ```
 
 The script repacks the initramfs, so create a new workload Pod after changing
-the mirror. The Linux TDX handler uses the nydus snapshotter for this
-guest-pull configuration; the 8 GiB tmpfs mounts provide working space for
-the image-pull path.
+the mirror. The 8 GiB tmpfs under `/var/lib/containerd/tmpmounts` provides
+working space for the guest image-pull path.
 
 If a Pod remains in `ContainerCreating` or a forced termination leaves a TDX
 sandbox behind, follow the recovery steps in
-[troubleshooting.md](troubleshooting.md#pod-remains-containercreating) before
+[docs/troubleshooting.md](docs/troubleshooting.md#pod-remains-containercreating) before
 creating another Pod.
 
 ### 2. Deploy the OpenClaw example
@@ -113,7 +133,8 @@ skopeo copy --dest-tls-verify=false \
 
 This image is based on `openclaw-flat:latest`. Its Dockerfile replaces the
 external SQLite read-only preparation path with OpenClaw's in-process
-implementation, avoiding a file rename sequence unsupported by Asterinas.
+implementation so the workload remains compatible with the selected TDX guest
+runtime.
 
 #### 2.2 Create OpenClaw Secrets
 
@@ -149,7 +170,7 @@ the TDX guest needs an outbound proxy. The proxy address must be resolvable
 from the guest.
 
 ```bash
-export COCO_CONTAINER="${COCO_CONTAINER:-asterinas-coco-tdx}"
+export COCO_CONTAINER="${COCO_CONTAINER:-coco-tdx}"
 export OPENCLAW_PROXY_URL="${PROXY_URL:-${HTTPS_PROXY:-${https_proxy:-}}}"
 docker exec -i \
   -e KUBECONFIG=/etc/kubernetes/super-admin.conf \
@@ -157,7 +178,7 @@ docker exec -i \
   "$COCO_CONTAINER" bash -s -- \
   --api-secret agent-api-key \
   --gateway-secret openclaw-gateway-token \
-  --runtime-class kata-qemu-tdx-linux \
+  --runtime-class kata-selected \
   --model openrouter/nvidia/nemotron-3.5-lightning:free \
   < cczoo/agent-cc/adapters/OpenClaw/scripts/run-coco-tdx.sh
 ```
@@ -181,25 +202,15 @@ kubectl exec -it openclaw-coco-tdx-gateway -- sh -lc \
 #### 2.5 Optional: TC API trust plane and signed image
 
 The TC API `POST /api/deploy-launch` endpoint launches Docker containers and
-does not use the Kubernetes Kata RuntimeClass. For the deployment above, retain
-the Kubernetes launcher and use the same Trustee/KBS trust plane to verify the
-OpenClaw image inside the guest:
+does not use the Kubernetes Kata RuntimeClass. Retain the Kubernetes launcher
+for the deployment above.
 
-```bash
-OPENCLAW_PROXY_URL="${PROXY_URL:-${HTTPS_PROXY:-${https_proxy:-}}}" \
-  bash cczoo/agent-cc/adapters/OpenClaw/scripts/run-signed-images-trustee.sh
-```
-
-The helper signs the registry digest, publishes only the Cosign public key and
-a deny-by-default policy to Trustee, installs the separate
-`kata-qemu-tdx-linux-signed` guest-pull RuntimeClass, and invokes the normal
-OpenClaw launcher. The signing key remains on the host. The existing
-`kata-qemu-tdx-linux` path is left unchanged.
-
-This flow succeeds only when the Kata guest image includes signed-image
-verification support. The helper treats a Ready Pod without a Trustee
-attestation or resource request as a failure; a RuntimeClass annotation alone
-is not proof that the image policy was enforced.
+The existing signed-image helper targets the previous prebuilt image directory
+layout and is not compatible with `kata-selected` as written. Before using that
+helper with the selectable image, migrate its shim/config paths to `/opt/kata`
+and `/opt/coco/config/configuration.toml`, then register a separate signed-image
+RuntimeClass with guest-pull enabled. Do not treat a Ready Pod without Trustee
+attestation evidence as proof that image-policy enforcement ran.
 
 ### 3. Deploy the NanoBot example
 
@@ -236,7 +247,7 @@ docker exec -i -e KUBECONFIG=/etc/kubernetes/super-admin.conf \
   --secret nano-bot-api-key \
   --api-address https://openrouter.ai/api/v1 \
   --model nvidia/nemotron-3.5-lightning:free \
-  < cczoo/agent-cc/adapters/coco_tdx/run_openai_workload.sh
+  < cczoo/agent-cc/adapters/coco_tdx/workloads/run_openai_workload.sh
 ```
 
 Use the command above when the TDX guest has direct API access. When a proxy
@@ -254,7 +265,7 @@ docker exec -i \
   --api-address https://openrouter.ai/api/v1 \
   --model nvidia/nemotron-3.5-lightning:free \
   --proxy "$WORKLOAD_PROXY_URL" \
-  < cczoo/agent-cc/adapters/coco_tdx/run_openai_workload.sh
+  < cczoo/agent-cc/adapters/coco_tdx/workloads/run_openai_workload.sh
 ```
 
 Leave `WORKLOAD_PROXY_URL` empty and omit `--proxy` when the guest has direct
@@ -271,7 +282,7 @@ If the repository is mounted inside the CoCo container, run the entrypoint
 directly there instead of using `docker exec`:
 
 ```bash
-bash /path/to/coco_tdx/run_openai_workload.sh \
+bash /path/to/coco_tdx/workloads/run_openai_workload.sh \
   --image docker.io/library/nano_bot:1.0 \
   --secret nano-bot-api-key \
   --api-address https://openrouter.ai/api/v1 \
@@ -281,7 +292,7 @@ bash /path/to/coco_tdx/run_openai_workload.sh \
 The script creates the Pod, waits for `Ready`, and prints a probe command.
 
 For repeatable provider changes, copy
-[model-profile.env.example](model-profile.env.example) to an untracked local
+[workloads/model-profile.env.example](workloads/model-profile.env.example) to an untracked local
 file and pass it with `--model-config`. It contains only endpoint, model,
 Secret reference, proxy, and TLS settings; it never contains the API key.
 
@@ -299,18 +310,26 @@ A successful run prints the requested confirmation. A `401` means the Secret
 or key is invalid. A `404` can mean that the selected model is no longer
 available; inspect the response body before changing credentials.
 
+## Repository Layout
+
+- [environment/](environment/): create, bootstrap, inspect, and remove CoCo containers.
+- [workloads/](workloads/): workload manifests, provider profiles, and deployment entrypoints.
+- [runtime/](runtime/): td-shim, QEMU, CLH, Kata, build, install, and smoke-test assets.
+- [benchmarks/](benchmarks/): startup timing and repeatable benchmark scripts.
+- [docs/](docs/): deployment and troubleshooting references.
+
 ## Reference
 
-- [run_openai_workload.sh](run_openai_workload.sh): NanoBot deployment
+- [workloads/run_openai_workload.sh](workloads/run_openai_workload.sh): NanoBot deployment
   entrypoint; accepts machine-specific values as options or environment
   variables.
-- [openai-workload-kata-qemu-tdx.yaml](openai-workload-kata-qemu-tdx.yaml):
+- [workloads/openai-workload-kata-qemu-tdx.yaml](workloads/openai-workload-kata-qemu-tdx.yaml):
   minimal proxy-free example manifest.
-- [model-profile.env.example](model-profile.env.example): provider profile
-  template for replacing endpoint/model without editing deployment logic.
-- [deployment.md](deployment.md): host preparation, CoCo setup, registry,
+- [workloads/model-profile.env.example](workloads/model-profile.env.example): provider
+  profile template for replacing endpoint/model without editing deployment logic.
+- [docs/deployment.md](docs/deployment.md): host preparation, CoCo setup, registry,
   proxy, initramfs, and migration checklist.
-- [troubleshooting.md](troubleshooting.md): diagnosis by layer and recovery
+- [docs/troubleshooting.md](docs/troubleshooting.md): diagnosis by layer and recovery
   commands.
 - [OpenClaw adapter](../OpenClaw/): OpenClaw image, scripts, and manifest used
   by the deployment steps above.
@@ -341,3 +360,18 @@ Providers that do not implement OpenAI-compatible chat need a provider adapter
 or gateway translating their native API to this contract. Keep that
 translation outside the TDX deployment script so changing a provider does not
 change confidential VM, registry, or attestation setup.
+
+## Startup timing
+
+`environment/start_coco_instances.sh` times only the outer Docker container and
+kubeadm node bootstrap. Confidential Pod and firmware timings, including what was
+actually measured on 2026-11-23, are documented in
+[benchmarks/README.md](benchmarks/README.md).
+
+## Reproduce QEMU/CLH + td-shim
+
+The repository now includes pinned sources, patches, build scripts, Kata and
+containerd configuration, and an end-to-end smoke test for both td-shim runtime
+paths. Follow [runtime/README.md](runtime/README.md) to build, install, and verify
+`kata-qemu-tdx-tdshim` and `kata-clh-tdx-tdshim`. The current firmware build does
+not enable `lazy-accept`.

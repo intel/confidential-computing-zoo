@@ -15,11 +15,11 @@
 apiVersion: v1
 kind: Pod
 metadata:
-  name: openai-workload-kata-qemu-tdx
+  name: openai-workload-kata-tdx
   labels:
     app: openai-workload
 spec:
-  runtimeClassName: kata-qemu-tdx-linux
+  runtimeClassName: kata-selected
   restartPolicy: Never
   automountServiceAccountToken: false
   securityContext:

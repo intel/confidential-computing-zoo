@@ -8,8 +8,8 @@ README. It is written for moving the example to another Linux host.
 There are four independently configured network/runtime boundaries:
 
 1. The real host, which starts Docker and provides TDX, KVM, and the registry.
-2. The CoCo container, which runs Kubernetes, containerd, and Nydus.
-3. The Kata QEMU TDX VM, which boots the Linux guest and `kata-agent`.
+2. The CoCo container, which runs Kubernetes, containerd, and the selected Kata runtime.
+3. The Kata TDX VM, backed by the selected VMM, which boots the guest and `kata-agent`.
 4. The workload container, which runs `nano_bot` or OpenClaw and calls the API.
 
 A proxy or DNS fix at one boundary does not automatically apply to the others.
@@ -30,10 +30,10 @@ export NODE_NAME=<optional-node-name>
 ```
 
 The deployment entrypoint also accepts a provider profile. Start from
-`model-profile.env.example`, keep the copy outside git, and select it with:
+`workloads/model-profile.env.example`, keep the copy outside git, and select it with:
 
 ```bash
-./run_openai_workload.sh --model-config /path/to/model-profile.env
+./workloads/run_openai_workload.sh --model-config /path/to/model-profile.env
 ```
 
 The supported profile keys are `MODEL_API_ADDRESS`, `MODEL_NAME`,
@@ -53,19 +53,16 @@ Inside the CoCo container:
 ```bash
 export KUBECONFIG=/etc/kubernetes/super-admin.conf
 kubectl get nodes -o wide
-kubectl get runtimeclass kata-qemu-tdx-linux
-pgrep -af 'containerd|containerd-nydus'
-findmnt /var/lib/containerd-nydus
+kubectl get runtimeclass kata-selected
+pgrep -af containerd
 findmnt /var/lib/containerd/tmpmounts
 ```
 
-Both temporary paths must exist and have enough space for the image. For this
+The temporary path must exist and have enough space for the image. For this
 example, 2 GiB is a practical starting point:
 
 ```bash
-mkdir -p /var/lib/containerd-nydus /var/lib/containerd/tmpmounts
-mountpoint -q /var/lib/containerd-nydus || \
-  mount -t tmpfs -o size=2G tmpfs /var/lib/containerd-nydus
+mkdir -p /var/lib/containerd/tmpmounts
 mountpoint -q /var/lib/containerd/tmpmounts || \
   mount -t tmpfs -o size=2G tmpfs /var/lib/containerd/tmpmounts
 ```
@@ -100,7 +97,7 @@ CDH reads `/etc/registry-configuration.toml` from the Kata initramfs. Editing
 VM. Inspect and repack the exact initramfs selected by the Linux TDX runtime:
 
 ```bash
-INITRD=/opt/coco/prebuilt/asterinas-coco/kata-containers-initrd.img
+INITRD=/opt/kata/share/kata-containers/kata-containers-initrd.img
 WORKDIR=$(mktemp -d)
 gzip -dc "$INITRD" | cpio -idmu --quiet -D "$WORKDIR"
 cat "$WORKDIR/etc/registry-configuration.toml"
@@ -111,7 +108,7 @@ Back up the initramfs before repacking. Keep its archive format and every file
 except the intended registry configuration unchanged. After repacking, create
 a new Pod; an existing VM retains its old initramfs.
 
-The related helper [../nano_bot/scripts/configure_guest_registry_mirror.sh](../nano_bot/scripts/configure_guest_registry_mirror.sh)
+The related helper [../../nano_bot/scripts/configure_guest_registry_mirror.sh](../../nano_bot/scripts/configure_guest_registry_mirror.sh)
 can stage this change. Review its transport and address values for the target
 host before running it.
 
@@ -142,9 +139,11 @@ docker exec -i "$COCO_CONTAINER" bash -s -- \
   --secret nano-bot-api-key \
   --api-address "$API_ADDRESS" \
   --model "$MODEL" \
+  --runtime-class kata-selected \
+  --initrd /opt/kata/share/kata-containers/kata-containers-initrd.img \
   ${PROXY_URL:+--proxy "$PROXY_URL"} \
   ${NODE_NAME:+--node-name "$NODE_NAME"} \
-  < cczoo/agent-cc/adapters/coco_tdx/run_openai_workload.sh
+  < cczoo/agent-cc/adapters/coco_tdx/workloads/run_openai_workload.sh
 ```
 
 When shell array handling makes optional arguments awkward, enter the CoCo
@@ -157,15 +156,13 @@ waits for `Ready` and prints events on failure.
 Before deployment, verify:
 
 - The host has TDX enabled and the required device nodes.
-- The CoCo image version is a tested set of kernel, initrd, Kata, containerd,
-  and Nydus artifacts.
-- RuntimeClass `kata-qemu-tdx-linux` points to the active Linux TDX handler,
-  whose runtime and image-platform entries use the nydus snapshotter.
+- The CoCo image version is a tested set of kernel, initrd, Kata, VMM, and containerd artifacts.
+- RuntimeClass `kata-selected` points to the active handler and its generated configuration.
 - The API Secret exists in the CoCo cluster namespace.
 - The image repository and architecture are available from the guest.
 - The guest initramfs mirror uses the new machine's reachable address.
 - The guest agent proxy and workload proxy are configured independently.
-- Both tmpfs paths are mounted after every runtime/container restart.
+- `/var/lib/containerd/tmpmounts` is mounted after every runtime/container restart.
 - Only one runtime stack owns the configured containerd socket.
 - The chosen model is currently listed as free by the API provider.
 
