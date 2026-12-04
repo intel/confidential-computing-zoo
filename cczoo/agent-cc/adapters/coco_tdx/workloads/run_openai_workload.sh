@@ -23,13 +23,15 @@ usage() {
     cat <<'EOF'
 Usage: run_openai_workload.sh [options]
 
-Run this script inside the official Asterinas CoCo container. It never accepts
+Run this script inside the selectable CoCo runtime container. It never accepts
 or prints an API key; the key must already exist in the selected Kubernetes
 cluster as a Secret.
 
 Options:
   --image IMAGE             Guest image reference (default: docker.io/library/nano_bot:1.0)
   --secret NAME             Secret containing OPENAI_API_KEY (default: nano-bot-api-key)
+  --runtime-class NAME      Kata RuntimeClass (default: kata-selected)
+  --initrd FILE             Guest initramfs to inspect (default: /opt/kata/share/kata-containers/kata-containers-initrd.img)
   --model-config FILE       Provider profile with MODEL_* settings
   --api-address URL         OpenAI-compatible base URL (default: https://openrouter.ai/api/v1)
   --model NAME              Model name (default: nvidia/nemotron-3.5-lightning:free)
@@ -38,7 +40,6 @@ Options:
   --namespace NAME          Kubernetes namespace (default: default)
   --node-name NAME          Pin the Pod to a node (optional)
   --tmpfs-size SIZE         containerd tmpmount size (default: 2G)
-  --nydus-size SIZE         Nydus temporary storage size (default: 2G)
   --help                    Show this help
 EOF
 }
@@ -51,9 +52,9 @@ PROXY_URL="${PROXY_URL:-${HTTPS_PROXY:-${https_proxy:-}}}"
 NO_PROXY_VALUE="${NO_PROXY_VALUE:-127.0.0.1,localhost,10.244.0.0/16,10.96.0.0/12}"
 FARADAY_SSL_VERIFY="${FARADAY_SSL_VERIFY:-}"
 TMPFS_SIZE="${TMPFS_SIZE:-2G}"
-NYDUS_SIZE="${NYDUS_SIZE:-2G}"
-POD_NAME="${POD_NAME:-openai-workload-kata-qemu-tdx}"
-RUNTIME_CLASS="${RUNTIME_CLASS:-kata-qemu-tdx-linux}"
+POD_NAME="${POD_NAME:-openai-workload-kata-tdx}"
+RUNTIME_CLASS="${RUNTIME_CLASS:-kata-selected}"
+INITRD="${INITRD:-/opt/kata/share/kata-containers/kata-containers-initrd.img}"
 NAMESPACE="${NAMESPACE:-default}"
 NODE_NAME="${NODE_NAME:-}"
 KUBECTL="${KUBECTL:-kubectl}"
@@ -94,6 +95,8 @@ while (($#)); do
     case "$1" in
         --image) IMAGE_REF="$2"; shift 2 ;;
         --secret) SECRET_NAME="$2"; shift 2 ;;
+        --runtime-class) RUNTIME_CLASS="$2"; shift 2 ;;
+        --initrd) INITRD="$2"; shift 2 ;;
         --model-config) shift 2 ;;
         --api-address) API_ADDRESS="$2"; shift 2 ;;
         --model) MODEL="$2"; shift 2 ;;
@@ -102,7 +105,6 @@ while (($#)); do
         --namespace) NAMESPACE="$2"; shift 2 ;;
         --node-name) NODE_NAME="$2"; shift 2 ;;
         --tmpfs-size) TMPFS_SIZE="$2"; shift 2 ;;
-        --nydus-size) NYDUS_SIZE="$2"; shift 2 ;;
         --help|-h) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -132,10 +134,8 @@ ensure_tmpfs() {
 }
 
 ensure_tmpfs /var/lib/containerd/tmpmounts "$TMPFS_SIZE"
-ensure_tmpfs /var/lib/containerd-nydus "$NYDUS_SIZE"
 
-INITRD="${INITRD:-/opt/coco/prebuilt/asterinas-coco/kata-containers-initrd.img}"
-[[ -r "$INITRD" ]] || fail "Asterinas initramfs not found: $INITRD"
+[[ -r "$INITRD" ]] || fail "guest initramfs not found: $INITRD"
 workdir=""
 manifest=""
 workdir=$(mktemp -d)
