@@ -7,7 +7,7 @@ image pull, then the workload API request.
 
 ```bash
 export KUBECONFIG=/etc/kubernetes/super-admin.conf
-POD=openai-workload-kata-qemu-tdx
+POD=openai-workload-kata-tdx
 kubectl get pod "$POD" -o wide
 kubectl describe pod "$POD"
 kubectl get events --field-selector involvedObject.name="$POD" \
@@ -33,9 +33,8 @@ Pod's `spec.nodeName` cannot be patched after creation; delete and recreate it.
 
 This usually means Kata guest boot or CDH image pull is waiting. Check:
 
-1. `/var/lib/containerd-nydus` and `/var/lib/containerd/tmpmounts` are mounted
-   and have free space.
-2. The active RuntimeClass is `kata-qemu-tdx-linux`.
+1. `/var/lib/containerd/tmpmounts` is mounted and has free space.
+2. The active RuntimeClass is `kata-selected`.
 3. The QEMU command line contains `confidential-guest-support=tdx`, the
   expected Linux guest kernel, and the expected initramfs.
 4. The guest `AgentConfig` contains the intended agent proxy.
@@ -47,8 +46,8 @@ pull works. With guest pull enabled, CDH retrieves the image independently.
 
 ## `tmpmounts` missing or no space
 
-Create/remount both tmpfs paths in the CoCo container. A container restart can
-remove manually-created mounts. Supply them as Docker `--tmpfs` mounts when
+Create/remount the tmpfs path in the CoCo container. A container restart can
+remove manually-created mounts. Supply it as a Docker `--tmpfs` mount when
 starting a reusable CoCo container.
 
 If forced Pod deletion or Docker termination leaves a TDX sandbox stuck, stop
@@ -57,17 +56,17 @@ Ensure the containerd temporary directories exist after manual cleanup:
 
 ```bash
 docker exec "$COCO_CONTAINER" bash -lc \
-  'mkdir -p /var/lib/containerd/tmpmounts /var/lib/containerd-nydus'
+  'mkdir -p /var/lib/containerd/tmpmounts'
 ```
 
-Restart the dedicated CoCo container, then run
-`/opt/coco/setup-coco-k8s.sh` inside it. Do not remove
-`/var/lib/containerd`, and do not share runtime state between CoCo containers.
+Restart the dedicated CoCo container and apply the site's Kubernetes bootstrap
+procedure. Do not remove `/var/lib/containerd`, and do not share runtime state
+between CoCo containers.
 Verify that `kubectl get nodes` reports `Ready` before deploying again.
 
-The Asterinas CoCo image can retain stale TDX shims or QEMU processes after a
-forced termination. If they remain after the recovery steps above, replace
-the CoCo container with a fresh one before retrying.
+The CoCo container can retain stale TDX shim or VMM processes after a forced
+termination. If they remain after the recovery steps above, replace the CoCo
+container with a fresh one before retrying.
 
 ## Registry errors
 
@@ -131,7 +130,7 @@ kernel support, QGS, and firmware on the host.
 
 ## RuntimeClass mismatch
 
-This deployment uses the Linux guest kernel and `kata-qemu-tdx-linux` for both
+This deployment uses the selected Linux TDX runtime as `kata-selected` for
 OpenClaw and NanoBot. If a Pod references another RuntimeClass, delete and
-recreate it with `kata-qemu-tdx-linux`; `runtimeClassName` cannot be changed on
+recreate it with the intended class; `runtimeClassName` cannot be changed on
 an existing Pod.

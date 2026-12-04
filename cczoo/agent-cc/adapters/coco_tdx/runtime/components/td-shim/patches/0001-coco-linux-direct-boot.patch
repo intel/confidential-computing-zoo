@@ -1,0 +1,359 @@
+diff --git a/td-shim/src/bin/td-shim/linux/boot.rs b/td-shim/src/bin/td-shim/linux/boot.rs
+index f180ed4..8b80e6d 100644
+--- a/td-shim/src/bin/td-shim/linux/boot.rs
++++ b/td-shim/src/bin/td-shim/linux/boot.rs
+@@ -30,6 +30,39 @@ pub enum Error {
+     UnknownImageType,
+ }
+
++/// QEMU appends these tokens when -initrd is used. Upstream td-shim does not
++/// otherwise place an initrd into boot_params.
++fn cmdline_u32_hex(cmd: &[u8], key: &[u8]) -> Option<u32> {
++    let mut i = 0;
++    while i + key.len() < cmd.len() {
++        let boundary = i == 0 || cmd[i - 1] == b' ';
++        if boundary && cmd[i..].starts_with(key) {
++            let mut j = i + key.len();
++            if cmd.get(j) == Some(&b'0') && cmd.get(j + 1) == Some(&b'x') {
++                j += 2;
++            }
++            let mut val = 0u32;
++            let mut any = false;
++            while j < cmd.len() && cmd[j].is_ascii_hexdigit() {
++                any = true;
++                let digit = match cmd[j] {
++                    b'0'..=b'9' => cmd[j] - b'0',
++                    b'a'..=b'f' => cmd[j] - b'a' + 10,
++                    b'A'..=b'F' => cmd[j] - b'A' + 10,
++                    _ => break,
++                };
++                val = (val << 4) | u32::from(digit);
++                j += 1;
++            }
++            if any {
++                return Some(val);
++            }
++        }
++        i += 1;
++    }
++    None
++}
++
+ pub fn setup_header(kernel_image: &[u8], kernel_parameter: &[u8]) -> Result<SetupHeader, Error> {
+     let mut setup_header = SetupHeader::from_file(kernel_image);
+
+@@ -52,6 +85,13 @@ pub fn setup_header(kernel_image: &[u8], kernel_parameter: &[u8]) -> Result<Setu
+     setup_header.type_of_loader = HDR_TYPE_LOADER;
+     setup_header.code32_start = kernel_image.as_ptr() as u32 + setup_bytes;
+     setup_header.cmd_line_ptr = kernel_parameter.as_ptr() as u32;
++    if let (Some(addr), Some(size)) = (
++        cmdline_u32_hex(kernel_parameter, b"tdshim_initrd_addr="),
++        cmdline_u32_hex(kernel_parameter, b"tdshim_initrd_size="),
++    ) {
++        setup_header.ramdisk_image = addr;
++        setup_header.ramdisk_size = size;
++    }
+
+     Ok(setup_header)
+ }
+@@ -74,15 +114,22 @@ pub fn boot_kernel(
+     e820: &[E820Entry],
+     mailbox: &mut [u8],
+     info: &PayloadInfo,
+-    #[cfg(feature = "tdx")] unaccepted_bitmap: u64,
++    #[cfg(feature = "tdx")] efi_info_data: crate::memory::EfiLazyInfo,
+ ) -> Result<(), Error> {
+     let mut params: BootParams = BootParams::default();
+     params.acpi_rsdp_addr = rsdp_addr;
+     params.e820_entries = e820.len() as u8;
+     params.e820_table[..e820.len()].copy_from_slice(e820);
+     #[cfg(feature = "tdx")]
+-    {
+-        params.unaccepted_memory = unaccepted_bitmap;
++    if efi_info_data.systab_addr != 0 {
++        params.efi_info.efi_loader_signature = u32::from_le_bytes(*b"EL64");
++        params.efi_info.efi_systab = efi_info_data.systab_addr as u32;
++        params.efi_info.efi_systab_hi = (efi_info_data.systab_addr >> 32) as u32;
++        params.efi_info.efi_memdesc_size = efi_info_data.memdesc_size;
++        params.efi_info.efi_memdesc_version = 1;
++        params.efi_info.efi_memmap = efi_info_data.memmap_addr as u32;
++        params.efi_info.efi_memmap_size = efi_info_data.memmap_size;
++        params.efi_info.efi_memmap_hi = (efi_info_data.memmap_addr >> 32) as u32;
+     }
+
+     let image_type = TdPayloadInfoHobType::from(info.image_type);
+diff --git a/td-shim/src/bin/td-shim/linux/kernel_param.rs b/td-shim/src/bin/td-shim/linux/kernel_param.rs
+index de34644..e39bd9c 100644
+--- a/td-shim/src/bin/td-shim/linux/kernel_param.rs
++++ b/td-shim/src/bin/td-shim/linux/kernel_param.rs
+@@ -87,7 +87,7 @@ pub struct BootParams {
+     ext_cmd_line_ptr: u32,          // 0x0c8/0x004
+     _pad4: [u8; 116],               // 0x0cc/0x074
+     edd_info: EdidInfo,             // 0x140/0x080
+-    efi_info: EfiInfo,              // 0x1c0/0x020
++    pub efi_info: EfiInfo,          // 0x1c0/0x020
+     alt_mem_k: u32,                 // 0x1e0/0x004
+     scratch: u32,                   // 0x1e4/0x004
+     pub e820_entries: u8,           // 0x1e8/0x001
+@@ -131,9 +131,18 @@ struct OlpcOfwHeader([u8; 0x10]);
+ #[repr(C, packed)]
+ struct EdidInfo([u8; 0x80]);
+
+-#[derive(Clone, Copy)]
++#[derive(Clone, Copy, Default)]
+ #[repr(C, packed)]
+-struct EfiInfo([u8; 0x20]);
++pub struct EfiInfo {
++    pub efi_loader_signature: u32,
++    pub efi_systab: u32,
++    pub efi_memdesc_size: u32,
++    pub efi_memdesc_version: u32,
++    pub efi_memmap: u32,
++    pub efi_memmap_size: u32,
++    pub efi_systab_hi: u32,
++    pub efi_memmap_hi: u32,
++}
+
+ #[derive(Clone, Copy)]
+ #[repr(C, packed)]
+diff --git a/td-shim/src/bin/td-shim/memory.rs b/td-shim/src/bin/td-shim/memory.rs
+index 786171b..3511013 100644
+--- a/td-shim/src/bin/td-shim/memory.rs
++++ b/td-shim/src/bin/td-shim/memory.rs
+@@ -29,6 +29,26 @@ const MEMORY_4G: u64 = 0x1_0000_0000;
+ const SIZE_2M: u64 = 0x200000;
+ const RESERVED_MEMORY_SPACE_SIZE: u64 = 0x400_0000;
+
++#[cfg(feature = "tdx")]
++pub struct EfiLazyInfo {
++    pub systab_addr: u64,
++    pub memmap_addr: u64,
++    pub memmap_size: u32,
++    pub memdesc_size: u32,
++}
++
++#[cfg(feature = "tdx")]
++impl Default for EfiLazyInfo {
++    fn default() -> Self {
++        Self {
++            systab_addr: 0,
++            memmap_addr: 0,
++            memmap_size: 0,
++            memdesc_size: 0,
++        }
++    }
++}
++
+ pub struct Memory<'a> {
+     layout: RuntimeMemoryLayout,
+     pt: OffsetPageTable<'a>,
+@@ -154,6 +174,20 @@ impl<'a> Memory<'a> {
+             }
+         }
+
++        #[cfg(all(feature = "tdx", feature = "lazy-accept"))]
++        {
++            let unaccepted = self.get_layout_region(SliceType::UnacceptedMemoryBitmap);
++            table
++                .convert_range(
++                    E820Type::Reserved,
++                    unaccepted.base_address as u64,
++                    unaccepted.size as u64,
++                )
++                .unwrap_or_else(|e| {
++                    panic!("Unable to reserve UnacceptedMemoryBitmap in e820 table: {:?}", e)
++                });
++        }
++
+         table
+     }
+
+@@ -261,45 +295,159 @@ impl<'a> Memory<'a> {
+     }
+
+     #[cfg(feature = "tdx")]
+-    /// Build a 2M granularity bitmap for kernel to track the unaccepted memory
+-    pub fn build_unaccepted_memory_bitmap(&self) -> u64 {
++    /// Build a 2M granularity bitmap wrapped in `struct efi_unaccepted_memory`
++    /// and expose it via a minimal EFI System Table + Configuration Table.
++    pub fn build_unaccepted_memory_bitmap(&self) -> EfiLazyInfo {
+         #[cfg(not(feature = "lazy-accept"))]
+-        return 0;
++        return EfiLazyInfo::default();
+
+-        let bitmap = self.get_dynamic_mem_slice_mut(memslice::SliceType::UnacceptedMemoryBitmap);
++        #[cfg(feature = "lazy-accept")]
++        {
++            use core::mem::size_of;
++            use r_efi::efi::{
++                ConfigurationTable, Guid, MemoryDescriptor, SystemTable, TableHeader,
++            };
++
++            #[repr(C)]
++            struct EfiUnacceptedMemoryHeader {
++                version: u32,
++                unit_size: u32,
++                phys_base: u64,
++                size: u64,
++            }
+
+-        for region in self.regions.as_slice() {
+-            if region.resource_type == RESOURCE_MEMORY_UNACCEPTED {
+-                let mut start = region.physical_start;
+-                let mut end = region.physical_start + region.resource_length;
++            const LINUX_EFI_UNACCEPTED_MEM_TABLE_GUID: Guid = Guid::from_fields(
++                0xd5d1de3c,
++                0x105c,
++                0x44f9,
++                0x9e,
++                0xa9,
++                &[0xbc, 0xef, 0x98, 0x12, 0x00, 0x31],
++            );
++            const EFI_SYSTEM_TABLE_SIGNATURE: u64 = 0x5453_5953_2049_4249;
++            const EFI_2_70_SYSTEM_TABLE_REVISION: u32 = (2 << 16) | 70;
++            const EFI_TABLES_RESERVE: usize = 512;
++
++            let region = self.get_layout_region(SliceType::UnacceptedMemoryBitmap);
++            let region_base = region.base_address as u64;
++            let region_size = region.size as u64;
++            let buf = self.get_dynamic_mem_slice_mut(memslice::SliceType::UnacceptedMemoryBitmap);
++            buf.fill(0);
++
++            let buf_len = buf.len();
++            let hdr_size = size_of::<EfiUnacceptedMemoryHeader>();
++            let bitmap = &mut buf[hdr_size..buf_len - EFI_TABLES_RESERVE];
++            let mut max_end_2m: u64 = 0;
++
++            for region in self.regions.as_slice() {
++                if region.resource_type == RESOURCE_MEMORY_UNACCEPTED {
++                    let mut start = region.physical_start;
++                    let end = region.physical_start + region.resource_length;
++
++                    if region.resource_length < SIZE_2M {
++                        td::accept_memory_resource_range(start, region.resource_length);
++                        continue;
++                    }
+
+-                if region.resource_length < SIZE_2M {
+-                    td::accept_memory_resource_range(start, region.resource_length);
+-                    continue;
+-                }
++                    // Accept memory to align the 'start' up to 2M
++                    if start & (SIZE_2M - 1) != 0 {
++                        td::accept_memory_resource_range(start, SIZE_2M - (start % SIZE_2M));
++                        start += SIZE_2M;
++                    }
++                    start /= SIZE_2M;
+
+-                // Accept memory to align the 'start' up to 2M
+-                if start & (SIZE_2M - 1) != 0 {
+-                    td::accept_memory_resource_range(start, SIZE_2M - (start % SIZE_2M));
+-                    start += SIZE_2M;
+-                }
+-                start /= SIZE_2M;
++                    // Accept memory to align the 'end' down to 2M
++                    if end & (SIZE_2M - 1) != 0 {
++                        td::accept_memory_resource_range(end - (end % SIZE_2M), end % SIZE_2M);
++                    }
++                    let end_2m = end / SIZE_2M;
+
+-                // Accept memory to align the 'end' down to 2M
+-                if end & (SIZE_2M - 1) != 0 {
+-                    td::accept_memory_resource_range(end - (end % SIZE_2M), end % SIZE_2M);
+-                }
+-                end /= SIZE_2M;
++                    if end_2m > max_end_2m {
++                        max_end_2m = end_2m;
++                    }
+
+-                // Set the bit for the unaccepted memory range [start, end)
+-                for index in start..end {
+-                    bitmap[(index / 8) as usize] |= 1 << (index % 8);
++                    // Set the bit for the unaccepted memory range [start, end_2m)
++                    for index in start..end_2m {
++                        bitmap[(index / 8) as usize] |= 1 << (index % 8);
++                    }
+                 }
+             }
+-        }
+
+-        self.get_layout_region(SliceType::UnacceptedMemoryBitmap)
+-            .base_address as u64
++            if max_end_2m == 0 {
++                return EfiLazyInfo::default();
++            }
++
++            let bitmap_bytes = (((max_end_2m + 63) / 64) * 8) as usize;
++            let bitmap_bytes = bitmap_bytes.min(bitmap.len());
++
++            // Write struct efi_unaccepted_memory header at region_base
++            let unaccepted_hdr = EfiUnacceptedMemoryHeader {
++                version: 1,
++                unit_size: SIZE_2M as u32,
++                phys_base: 0,
++                size: bitmap_bytes as u64,
++            };
++            unsafe {
++                core::ptr::write(buf.as_mut_ptr() as *mut EfiUnacceptedMemoryHeader, unaccepted_hdr);
++            }
++
++            let systab_offset = buf_len - EFI_TABLES_RESERVE;
++            let cfg_offset = systab_offset + 128;
++            let memmap_offset = systab_offset + 256;
++            let systab_addr = region_base + systab_offset as u64;
++            let cfg_addr = region_base + cfg_offset as u64;
++            let memmap_addr = region_base + memmap_offset as u64;
++
++            let cfg_table = ConfigurationTable {
++                vendor_guid: LINUX_EFI_UNACCEPTED_MEM_TABLE_GUID,
++                vendor_table: region_base as *mut core::ffi::c_void,
++            };
++            unsafe {
++                core::ptr::write(
++                    buf.as_mut_ptr().add(cfg_offset) as *mut ConfigurationTable,
++                    cfg_table,
++                );
++            }
++
++            let mut systab: SystemTable = unsafe { core::mem::zeroed() };
++            systab.hdr = TableHeader {
++                signature: EFI_SYSTEM_TABLE_SIGNATURE,
++                revision: EFI_2_70_SYSTEM_TABLE_REVISION,
++                header_size: size_of::<SystemTable>() as u32,
++                crc32: 0,
++                reserved: 0,
++            };
++            systab.number_of_table_entries = 1;
++            systab.configuration_table = cfg_addr as *mut ConfigurationTable;
++            unsafe {
++                core::ptr::write(
++                    buf.as_mut_ptr().add(systab_offset) as *mut SystemTable,
++                    systab,
++                );
++            }
++
++            let memdesc = MemoryDescriptor {
++                r#type: 2, // EfiLoaderData
++                physical_start: region_base,
++                virtual_start: region_base,
++                number_of_pages: region_size / 4096,
++                attribute: 0,
++            };
++            let memdesc_size = size_of::<MemoryDescriptor>() as u32;
++            unsafe {
++                core::ptr::write(
++                    buf.as_mut_ptr().add(memmap_offset) as *mut MemoryDescriptor,
++                    memdesc,
++                );
++            }
++
++            EfiLazyInfo {
++                systab_addr,
++                memmap_addr,
++                memmap_size: memdesc_size,
++                memdesc_size,
++            }
++        }
+     }
+
+     #[cfg(feature = "tdx")]
