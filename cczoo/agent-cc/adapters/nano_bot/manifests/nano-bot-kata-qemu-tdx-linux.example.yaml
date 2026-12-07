@@ -88,12 +88,16 @@ spec:
       volumeMounts:
         - name: confidential-workdir
           mountPath: /tmp
+          subPath: tmp
         - name: confidential-workdir
           mountPath: /var/tmp
+          subPath: var-tmp
         - name: confidential-workdir
           mountPath: /home/nano/.config
+          subPath: config
         - name: confidential-workdir
           mountPath: /home/nano/.local
+          subPath: local
   # Whether it is a Confidential EmptyDir depends on the runtimeClassName used by the Pod.
   volumes:
     - name: confidential-workdir

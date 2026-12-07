@@ -75,12 +75,14 @@ if [[ -n "$pod_json" ]] && jq -e '
 fi
 
 kernel_config=""
-if container_exec "zcat /proc/config.gz 2>/dev/null | grep -E 'CONFIG_DM_VERITY|CONFIG_BLK_DEV_DM'" >/tmp/non-ra-kernel-config.$$ 2>/dev/null; then
-  kernel_config="$(tr '\n' ';' < /tmp/non-ra-kernel-config.$$)"
+kernel_cfg_tmp="$(mktemp)"
+trap 'rm -f "$kernel_cfg_tmp"' EXIT
+if container_exec "zcat /proc/config.gz 2>/dev/null | grep -E 'CONFIG_DM_VERITY|CONFIG_BLK_DEV_DM'" >"$kernel_cfg_tmp" 2>/dev/null; then
+  kernel_config="$(tr '\n' ';' < "$kernel_cfg_tmp")"
 else
   kernel_config="unavailable"
 fi
-rm -f /tmp/non-ra-kernel-config.$$
+rm -f "$kernel_cfg_tmp"
 
 dm_verity_kernel=false
 if [[ "$kernel_config" == *"CONFIG_DM_VERITY=y"* || "$kernel_config" == *"CONFIG_DM_VERITY=m"* ]]; then

@@ -40,7 +40,14 @@ RUN find /etc/apt -type f \( -name '*.sources' -o -name 'sources.list' \) \
     curl
 
 # babashka (used by some nano-bots cartridges/tools).
-RUN curl -s https://raw.githubusercontent.com/babashka/babashka/master/install | bash
+ARG BABASHKA_VERSION=1.12.195
+ARG BABASHKA_SHA256=8308e6bc4dc951e4becc9803790b3df505e3890843943e413a2bbbb471288d92
+RUN curl -fsSL --retry 5 -o /tmp/babashka.tar.gz \
+        "https://github.com/babashka/babashka/releases/download/v${BABASHKA_VERSION}/babashka-${BABASHKA_VERSION}-linux-amd64-static.tar.gz" && \
+    echo "${BABASHKA_SHA256}  /tmp/babashka.tar.gz" | sha256sum --check --strict && \
+    tar -xzf /tmp/babashka.tar.gz -C /usr/local/bin bb && \
+    chmod 0755 /usr/local/bin/bb && \
+    rm -f /tmp/babashka.tar.gz
 
 # nano-bots + its OpenAI-compatible client gem.
 RUN gem install nano-bots:3.4.0 ruby-openai:7.4.0

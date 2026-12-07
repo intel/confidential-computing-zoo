@@ -20,7 +20,12 @@ ARG KATA_VERSION
 ARG KATA_ARCH
 ARG KATA_PACKAGE_SHA256
 ARG K8S_VERSION=1.32.0
+ARG KUBEADM_SHA256=8a10abe691a693d6deeeb1c992bc75da9d8c76718a22327688f7eb1d7c15f0d6
+ARG KUBELET_SHA256=5ad4965598773d56a37a8e8429c3dc3d86b4c5c26d8417ab333ae345c053dae2
+ARG KUBECTL_SHA256=646d58f6d98ee670a71d9cdffbf6625aeea2849d567f214bc43a35f8ccb7bf70
 ARG CNI_VERSION=1.6.2
+ARG CNI_SHA256=b8e811578fb66023f90d2e238d80cec3bdfca4b44049af74c374d4fae0f9c090
+ARG RUSTUP_INIT_SHA256=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
 ARG TD_SHIM_COMMIT
 ARG QEMU_COMMIT
 ARG CLH_COMMIT
@@ -67,6 +72,7 @@ ARG TD_SHIM_COMMIT
 ARG QEMU_COMMIT
 ARG CLH_COMMIT
 ARG TD_SHIM_TOOLCHAIN
+ARG RUSTUP_INIT_SHA256
 
 RUN case "${VMM}" in qemu|clh) ;; *) echo "unsupported VMM: ${VMM}" >&2; exit 2;; esac \
     && case "${BOOT_MODE}" in tdvm|td-shim) ;; *) echo "unsupported BOOT_MODE: ${BOOT_MODE}" >&2; exit 2;; esac
@@ -96,8 +102,12 @@ RUN apt-get update \
             python3 \
     && rm -rf /var/lib/apt/lists/* \
     && if [[ "${BOOT_MODE}" == "td-shim" || "${VMM}" == "clh" ]]; then \
-        curl --fail --location https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --no-modify-path --default-toolchain none; \
+        curl --fail --location --retry 5 --output /tmp/rustup-init \
+            https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init \
+        && echo "${RUSTUP_INIT_SHA256}  /tmp/rustup-init" | sha256sum --check --strict \
+        && chmod 0700 /tmp/rustup-init \
+        && /tmp/rustup-init -y --profile minimal --no-modify-path --default-toolchain none \
+        && rm -f /tmp/rustup-init; \
     fi \
     && PATH="/root/.cargo/bin:${PATH}" \
        VMM="${VMM}" \
@@ -115,7 +125,11 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 ARG VMM
 ARG BOOT_MODE
 ARG K8S_VERSION
+ARG KUBEADM_SHA256
+ARG KUBELET_SHA256
+ARG KUBECTL_SHA256
 ARG CNI_VERSION
+ARG CNI_SHA256
 ARG KATA_VERSION
 
 RUN apt-get update \
@@ -140,13 +154,16 @@ RUN apt-get update \
 RUN arch=amd64 \
     && install -d /opt/cni/bin /usr/local/bin \
     && for command in kubeadm kubelet kubectl; do \
+        checksum_var="${command^^}_SHA256"; \
         curl --fail --location --retry 5 \
             --output "/usr/local/bin/${command}" \
             "https://dl.k8s.io/release/v${K8S_VERSION}/bin/linux/${arch}/${command}"; \
+        echo "${!checksum_var}  /usr/local/bin/${command}" | sha256sum --check --strict; \
         chmod 0755 "/usr/local/bin/${command}"; \
     done \
     && curl --fail --location --retry 5 --output /tmp/cni.tgz \
         "https://github.com/containernetworking/plugins/releases/download/v${CNI_VERSION}/cni-plugins-linux-${arch}-v${CNI_VERSION}.tgz" \
+    && echo "${CNI_SHA256}  /tmp/cni.tgz" | sha256sum --check --strict \
     && tar -xzf /tmp/cni.tgz -C /opt/cni/bin \
     && rm -f /tmp/cni.tgz \
     && find /opt/cni/bin -type f -exec chmod 0755 {} +

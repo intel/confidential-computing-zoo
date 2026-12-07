@@ -10,7 +10,8 @@ REGISTRY_ADDRESS="${REGISTRY_ADDRESS:?Set REGISTRY_ADDRESS to the guest-reachabl
 REGISTRY_REPO="${REGISTRY_REPO:-library/${IMAGE_NAME}}"
 PUSH_REGISTRY_ADDRESS="${PUSH_REGISTRY_ADDRESS:-127.0.0.1:${REGISTRY_ADDRESS##*:}}"
 IMAGE_REF="${IMAGE_NAME}:${IMAGE_TAG}"
-ARCHIVE="${TMPDIR:-/tmp}/${IMAGE_NAME}-${IMAGE_TAG}.tar"
+ARCHIVE="$(mktemp "${TMPDIR:-/tmp}/${IMAGE_NAME}-${IMAGE_TAG}.XXXXXX.tar")"
+trap 'rm -f "$ARCHIVE"' EXIT
 
 need_cmd() {
     command -v "$1" >/dev/null 2>&1 || { echo "ERROR: required command not found: $1" >&2; exit 1; }

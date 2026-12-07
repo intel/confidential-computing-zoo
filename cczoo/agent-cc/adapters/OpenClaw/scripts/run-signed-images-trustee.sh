@@ -155,9 +155,15 @@ cat >"$repository_dir/$policy_name/$policy_key" <<EOF
 }
 EOF
 
+kbs_sockets="\"127.0.0.1:${KBS_PORT}\""
+if [[ "$KBS_GUEST_HOST" != "127.0.0.1" ]]; then
+  kbs_sockets="\"127.0.0.1:${KBS_PORT}\", \"${KBS_GUEST_HOST}:${KBS_PORT}\""
+fi
+info "WARNING: Local PoC KBS uses insecure_http=true and insecure_key=true; do not expose this to untrusted networks or use in production."
+
 cat >"$kbs_config" <<EOF
 [http_server]
-sockets = ["0.0.0.0:${KBS_PORT}"]
+sockets = [${kbs_sockets}]
 insecure_http = true
 
 [attestation_token]

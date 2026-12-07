@@ -378,8 +378,9 @@ replace(
         do {
             error_free(local_err);
             local_err = NULL;
-            r = tdx_vcpu_ioctl(first_cpu, KVM_TDX_INIT_MEM_REGION, 0,
-                               &region, &local_err);
+            r = tdx_vcpu_ioctl(first_cpu, KVM_TDX_INIT_MEM_REGION,
+                               KVM_TDX_MEASURE_MEMORY_REGION, &region,
+                               &local_err);
         } while (r == -EAGAIN || r == -EINTR);
         if (r < 0) {
             error_report_err(local_err);

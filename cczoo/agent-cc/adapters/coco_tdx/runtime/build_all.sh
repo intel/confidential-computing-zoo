@@ -18,10 +18,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNTIME_DIR="${SCRIPT_DIR}"
-WORK_DIR="${WORK_DIR:-/tmp/coco-tdshim-all-build}"
+WORK_DIR="${WORK_DIR:-}"
 OUT_DIR="${OUT_DIR:-${RUNTIME_DIR}/dist}"
 BASE_INITRD="${BASE_INITRD:-/opt/kata/share/kata-containers/kata-containers-initrd.img}"
 VERIFY_ARGS=()
+REMOVE_WORK_DIR=0
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 usage() {
@@ -34,9 +35,21 @@ Options:
   --work-dir DIR       Reusable source/build directory
   --out-dir DIR        Artifact directory (default: ./dist)
   --base-initrd FILE   Kata 4.4+ initrd copied for the CLH runtime
-  --verify-reference   Check validated binary hashes where available
+  --verify-reference   Require validated binary hashes for all artifacts
   -h, --help
 EOF
+}
+
+prepare_work_dir() {
+  if [[ -z "${WORK_DIR}" ]]; then
+    WORK_DIR="$(mktemp -d -t coco-tdshim-all-build.XXXXXX)"
+    REMOVE_WORK_DIR=1
+    trap 'rm -rf "${WORK_DIR}"' EXIT
+  fi
+  [[ ! -L "${WORK_DIR}" ]] || fail "work directory must not be a symlink: ${WORK_DIR}"
+  mkdir -p "${WORK_DIR}"
+  [[ "$(stat -c %u "${WORK_DIR}")" == "${EUID}" ]] || fail "work directory is not owned by the current user: ${WORK_DIR}"
+  chmod 700 "${WORK_DIR}"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -50,7 +63,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-mkdir -p "${OUT_DIR}/qemu" "${OUT_DIR}/clh" "${WORK_DIR}"
+prepare_work_dir
+mkdir -p "${OUT_DIR}/qemu" "${OUT_DIR}/clh"
 
 "${RUNTIME_DIR}/components/td-shim/build.sh" \
   --work-dir "${WORK_DIR}/qemu-tdshim" \
@@ -59,7 +73,8 @@ mkdir -p "${OUT_DIR}/qemu" "${OUT_DIR}/clh" "${WORK_DIR}"
 
 "${RUNTIME_DIR}/components/clh/build_clh.sh" \
   --src-dir "${WORK_DIR}/cloud-hypervisor" \
-  --out-dir "${OUT_DIR}/clh"
+  --out-dir "${OUT_DIR}/clh" \
+  "${VERIFY_ARGS[@]}"
 
 [[ -f "${BASE_INITRD}" ]] || fail "Kata initrd not found: ${BASE_INITRD}"
 install -m 0644 "${BASE_INITRD}" \

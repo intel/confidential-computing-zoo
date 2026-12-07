@@ -19,7 +19,7 @@ set -euo pipefail
 VMM="${VMM:-qemu}"
 BOOT_MODE="${BOOT_MODE:-tdvm}"
 KATA_PREFIX="${KATA_PREFIX:-/opt/kata}"
-WORK_DIR="${WORK_DIR:-/work}"
+WORK_DIR="${WORK_DIR:-}"
 
 td_shim_commit_override="${TD_SHIM_COMMIT:-}"
 td_shim_toolchain_override="${TD_SHIM_TOOLCHAIN:-}"
@@ -48,7 +48,14 @@ case "${BOOT_MODE}" in
     *) fail "BOOT_MODE must be tdvm or td-shim" ;;
 esac
 
+if [[ -z "${WORK_DIR}" ]]; then
+    WORK_DIR="$(mktemp -d -t coco-selected-build.XXXXXX)"
+    trap 'rm -rf "${WORK_DIR}"' EXIT
+fi
+[[ ! -L "${WORK_DIR}" ]] || fail "WORK_DIR must not be a symlink"
 mkdir -p "${WORK_DIR}"
+[[ "$(stat -c %u "${WORK_DIR}")" == "${EUID}" ]] || fail "WORK_DIR is not owned by the current user"
+chmod 700 "${WORK_DIR}"
 
 if [[ "${BOOT_MODE}" == "td-shim" || "${VMM}" == "clh" ]]; then
     rustup toolchain install "${TD_SHIM_TOOLCHAIN}" --profile minimal
@@ -122,7 +129,6 @@ if [[ "${VMM}" == "qemu" ]]; then
         --disable-libnfs \
         --disable-rbd \
         --disable-rdma \
-        --disable-seccomp \
         --disable-tools \
         --disable-werror
     make -j"$(nproc)"

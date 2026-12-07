@@ -85,22 +85,31 @@ RUN --mount=type=cache,id=openclaw-sbx-apt-cache,target=/var/cache/apt,sharing=l
       docker-ce-cli
 
 # Install OpenClaw TDX skills and dependencies with layer cleanup
+ARG SGX_REPO_URL="https://download.01.org/intel-sgx/sgx-dcap/1.22/linux/distro/Debian12_temp/sgx_debian_local_repo.tgz"
+ARG SGX_REPO_SHA256=""
+ARG CCZOO_COMMIT="7033e54c5d846b8334c4f435b3cdce3ce6992966"
+
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      python3 python3-pip wget git && \
+      python3 python3-pip git && \
     pip install --no-cache-dir Cython --break-system-packages && \
-    wget -q https://download.01.org/intel-sgx/sgx-dcap/1.22/linux/distro/Debian12_temp/sgx_debian_local_repo.tgz && \
+    curl -fsSL --retry 5 -o sgx_debian_local_repo.tgz "${SGX_REPO_URL}" && \
+    if [ -n "${SGX_REPO_SHA256}" ]; then \
+      echo "${SGX_REPO_SHA256}  sgx_debian_local_repo.tgz" | sha256sum --check --strict; \
+    fi && \
     tar xf sgx_debian_local_repo.tgz && \
     dpkg -i sgx_debian_local_repo/pool/main/libt/libtdx-attest/* && \
     rm -rf sgx_debian_local_repo.tgz sgx_debian_local_repo && \
-    git clone --depth 1 https://github.com/intel/confidential-computing-zoo.git /tmp/cczoo && \
+    git init /tmp/cczoo && \
+    git -C /tmp/cczoo remote add origin https://github.com/intel/confidential-computing-zoo.git && \
+    git -C /tmp/cczoo fetch --depth 1 origin "${CCZOO_COMMIT}" && \
+    git -C /tmp/cczoo checkout --detach "${CCZOO_COMMIT}" && \
     python3 -m pip install --no-cache-dir /tmp/cczoo/cczoo/openclaw-cc/tdx_utility --break-system-packages && \
     mkdir -p /app/skills && \
     cp -r /tmp/cczoo/cczoo/openclaw-cc/cc_tdx_skills/* /app/skills && \
     rm -rf /tmp/cczoo && \
     cd /app/skills/get_td_quote/scripts && \
     python3 setup.py build_ext --inplace && \
-    apt-get purge -y --auto-remove wget && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

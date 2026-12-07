@@ -23,6 +23,7 @@ import json
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 def replace_key(text: str, key: str, value: str) -> str:
@@ -35,6 +36,21 @@ def replace_key(text: str, key: str, value: str) -> str:
 
 def quoted(value: str) -> str:
     return json.dumps(value)
+
+
+def validate_network_args(proxy: str, no_proxy: str) -> None:
+    if proxy:
+        parsed = urlsplit(proxy)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or any(character.isspace() for character in proxy)
+        ):
+            raise ValueError("agent proxy must be an HTTP(S) URL without credentials or whitespace")
+    if any(character.isspace() for character in no_proxy):
+        raise ValueError("agent no_proxy must not contain whitespace")
 
 
 def tune_kernel_params(params: str, target: str, proxy: str, no_proxy: str) -> str:
@@ -119,6 +135,7 @@ def main() -> None:
     parser.add_argument("--agent-proxy", default=os.environ.get("TDSHIM_AGENT_PROXY", ""))
     parser.add_argument("--agent-no-proxy", default=os.environ.get("TDSHIM_AGENT_NO_PROXY", ""))
     args = parser.parse_args()
+    validate_network_args(args.agent_proxy, args.agent_no_proxy)
 
     base = args.base_config.read_text(encoding="utf-8")
     args.out_dir.mkdir(parents=True, exist_ok=True)
