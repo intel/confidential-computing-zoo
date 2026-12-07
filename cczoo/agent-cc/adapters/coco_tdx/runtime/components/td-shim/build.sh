@@ -22,10 +22,11 @@ QEMU_COMPONENT_DIR="${RUNTIME_DIR}/components/qemu"
 # shellcheck disable=SC1091
 source "${RUNTIME_DIR}/versions.env"
 
-WORK_DIR="${WORK_DIR:-/tmp/coco-tdshim-build}"
+WORK_DIR="${WORK_DIR:-}"
 OUT_DIR="${OUT_DIR:-${SCRIPT_DIR}/out}"
 SKIP_QEMU=0
 VERIFY_REFERENCE=0
+REMOVE_WORK_DIR=0
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 info() { echo "INFO: $*"; }
@@ -41,9 +42,34 @@ Options:
   --work-dir DIR       Reusable source/build directory (default: /tmp/coco-tdshim-build)
   --out-dir DIR        Artifact output directory (default: ./out)
   --skip-qemu          Build only final-linux.bin
-  --verify-reference   Report whether artifacts match the validated SHA256
+  --verify-reference   Require artifacts to match the validated SHA256
   -h, --help           Show help
 EOF
+}
+
+prepare_work_dir() {
+  if [[ -z "${WORK_DIR}" ]]; then
+    WORK_DIR="$(mktemp -d -t coco-tdshim-build.XXXXXX)"
+    REMOVE_WORK_DIR=1
+    trap 'rm -rf "${WORK_DIR}"' EXIT
+  fi
+  [[ ! -L "${WORK_DIR}" ]] || fail "work directory must not be a symlink: ${WORK_DIR}"
+  mkdir -p "${WORK_DIR}"
+  [[ "$(stat -c %u "${WORK_DIR}")" == "${EUID}" ]] || fail "work directory is not owned by the current user: ${WORK_DIR}"
+  chmod 700 "${WORK_DIR}"
+}
+
+prepare_checkout() {
+  local path="$1" commit="$2"
+  [[ ! -L "${path}" ]] || fail "checkout must not be a symlink: ${path}"
+  if [[ -e "${path}" ]]; then
+    [[ -d "${path}/.git" ]] || fail "checkout is not a Git repository: ${path}"
+    [[ "$(stat -c %u "${path}")" == "${EUID}" ]] || fail "checkout is not owned by the current user: ${path}"
+  fi
+  git -C "${path}" fetch origin "${commit}"
+  git -C "${path}" checkout --detach "${commit}"
+  git -C "${path}" reset --hard HEAD
+  git -C "${path}" clean -ffdx
 }
 
 while [[ $# -gt 0 ]]; do
@@ -66,17 +92,17 @@ if (( ! SKIP_QEMU )); then
   done
 fi
 
-mkdir -p "${WORK_DIR}" "${OUT_DIR}"
+prepare_work_dir
+mkdir -p "${OUT_DIR}"
 TD_SRC="${WORK_DIR}/td-shim"
 QEMU_SRC="${WORK_DIR}/qemu-${QEMU_VERSION}-fan"
-QEMU_CONFIG_ID="tdshim-prefault-v1"
+QEMU_CONFIG_ID="tdshim-prefault-v2"
 
 if [[ ! -d "${TD_SRC}/.git" ]]; then
   info "Cloning td-shim at ${TD_SHIM_COMMIT}"
   git clone "${TD_SHIM_REPOSITORY}" "${TD_SRC}"
 fi
-git -C "${TD_SRC}" fetch origin "${TD_SHIM_COMMIT}"
-git -C "${TD_SRC}" checkout --detach "${TD_SHIM_COMMIT}"
+prepare_checkout "${TD_SRC}" "${TD_SHIM_COMMIT}"
 
 TD_PATCH="${SCRIPT_DIR}/patches/0001-coco-linux-direct-boot.patch"
 if git -C "${TD_SRC}" apply --check --reverse "${TD_PATCH}" >/dev/null 2>&1; then
@@ -121,8 +147,7 @@ if (( ! SKIP_QEMU )); then
     git clone --branch "${QEMU_BRANCH}" --single-branch \
       "${QEMU_REPOSITORY}" "${QEMU_SRC}"
   fi
-  git -C "${QEMU_SRC}" fetch origin "${QEMU_COMMIT}"
-  git -C "${QEMU_SRC}" checkout --detach "${QEMU_COMMIT}"
+  prepare_checkout "${QEMU_SRC}" "${QEMU_COMMIT}"
   python3 "${QEMU_COMPONENT_DIR}/patch_qemu_tdshim.py" "${QEMU_SRC}"
 
   QEMU_PREFIX="${OUT_DIR}/qemu-tdshim-prefix"
@@ -190,13 +215,13 @@ fi
 actual_td_shim="$(sha256sum "${OUT_DIR}/final-linux.bin" | awk '{print $1}')"
 info "td-shim SHA256: ${actual_td_shim} (validated: ${TD_SHIM_VALIDATED_SHA256})"
 if (( VERIFY_REFERENCE )) && [[ "${actual_td_shim}" != "${TD_SHIM_VALIDATED_SHA256}" ]]; then
-  info "td-shim reference hash differs (expected with a different build path/toolchain)"
+  fail "td-shim reference hash mismatch: expected ${TD_SHIM_VALIDATED_SHA256}, got ${actual_td_shim}"
 fi
 if (( ! SKIP_QEMU )); then
   actual_qemu="$(sha256sum "${OUT_DIR}/qemu-tdshim-prefix/bin/qemu-system-x86_64" | awk '{print $1}')"
   info "QEMU SHA256: ${actual_qemu} (validated: ${QEMU_VALIDATED_SHA256})"
   if (( VERIFY_REFERENCE )) && [[ "${actual_qemu}" != "${QEMU_VALIDATED_SHA256}" ]]; then
-    info "QEMU reference hash differs (expected with a different build path/toolchain)"
+    fail "QEMU reference hash mismatch: expected ${QEMU_VALIDATED_SHA256}, got ${actual_qemu}"
   fi
 fi
 

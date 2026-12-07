@@ -274,8 +274,10 @@ run_parallel() {
   (( jobs > 0 )) || jobs=${#items[@]}
   (( jobs > ${#items[@]} )) && jobs=${#items[@]}
 
-  fifo="$(mktemp -u "$STATE_DIR/slots.XXXXXX")"
-  mkfifo "$fifo"
+  local fifo_dir
+  fifo_dir="$(mktemp -d "$STATE_DIR/slots.XXXXXX")"
+  fifo="$fifo_dir/fifo"
+  mkfifo -m 600 "$fifo"
   # Use a high fd so docker/kubelet helpers can keep using 0-3.
   slot_fd=9
   eval "exec ${slot_fd}<>\"\$fifo\""
@@ -304,6 +306,7 @@ run_parallel() {
     wait "$pid" || status=1
   done
   eval "exec ${slot_fd}>&-"
+  rm -rf "$fifo_dir"
   return "$status"
 }
 
@@ -311,9 +314,37 @@ instance_log() {
   echo "$STATE_DIR/logs/$1.log"
 }
 
+verify_private_path() {
+  local path="$1"
+  [[ ! -L "$path" ]] || fail "state path must not be a symlink: $path"
+  [[ -d "$path" ]] || fail "state path is not a directory: $path"
+  [[ "$(stat -c %u "$path")" == "${EUID}" ]] || \
+    fail "state path is not owned by the current user: $path"
+  chmod 700 "$path"
+}
+
 prepare_state() {
-  mkdir -p "$STATE_DIR/logs" "$STATE_DIR/results"
-  chmod 700 "$STATE_DIR"
+  local parent owner mode component current=""
+  local -a state_components
+  [[ "$STATE_DIR" == /* ]] || fail "state directory must be an absolute path: $STATE_DIR"
+  parent="$(dirname "$STATE_DIR")"
+  IFS=/ read -r -a state_components <<<"$parent"
+  for component in "${state_components[@]}"; do
+    [[ -n "$component" ]] || continue
+    current+="/$component"
+    [[ ! -L "$current" ]] || fail "state path component must not be a symlink: $current"
+  done
+  [[ -d "$parent" ]] || fail "state parent directory is missing: $parent"
+  owner="$(stat -c %u "$parent")"
+  mode="$(stat -c %A "$parent")"
+  [[ "$owner" == "${EUID}" || "${mode:9:1}" == "t" ]] || \
+    fail "state parent must be owned by the current user or have the sticky bit: $parent"
+  [[ ! -L "$STATE_DIR" ]] || fail "state directory must not be a symlink: $STATE_DIR"
+  mkdir -p -m 700 "$STATE_DIR"
+  verify_private_path "$STATE_DIR"
+  mkdir -p -m 700 "$STATE_DIR/logs" "$STATE_DIR/results"
+  verify_private_path "$STATE_DIR/logs"
+  verify_private_path "$STATE_DIR/results"
 }
 
 container_state() {

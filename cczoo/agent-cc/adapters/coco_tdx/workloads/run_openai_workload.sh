@@ -112,9 +112,23 @@ done
 
 [[ -n "$IMAGE_REF" && -n "$API_ADDRESS" && -n "$MODEL" && -n "$NAMESPACE" ]] || fail "image, API address, model, and namespace must be non-empty"
 [[ "$IMAGE_REF" == */*:* ]] || fail "image must include a repository and tag: $IMAGE_REF"
-[[ "$API_ADDRESS" != *$'\n'* && "$PROXY_URL" != *$'\n'* && "$MODEL" != *$'\n'* && "$NAMESPACE" != *$'\n'* && "$NODE_NAME" != *$'\n'* ]] || fail "values must not contain newlines"
+[[ "$POD_NAME" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || fail "invalid Pod name: $POD_NAME"
+[[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || fail "invalid namespace: $NAMESPACE"
+for value_name in IMAGE_REF SECRET_NAME SECRET_KEY RUNTIME_CLASS API_ADDRESS MODEL PROXY_URL NO_PROXY_VALUE NODE_NAME FARADAY_SSL_VERIFY; do
+    value="${!value_name}"
+    [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] || fail "$value_name must not contain newlines"
+done
+if [[ "${FARADAY_SSL_VERIFY,,}" == "none" ]]; then
+    fail "disabling TLS certificate verification (FARADAY_SSL_VERIFY=none) is not permitted; install the proxy CA in the guest trust store instead"
+fi
 command -v "$KUBECTL" >/dev/null || fail "kubectl is not available"
 [[ "$(id -u)" == 0 ]] || fail "run inside the privileged CoCo container as root"
+
+yaml_string() {
+    local value="$1"
+    value="${value//\'/\'\'}"
+    printf "'%s'" "$value"
+}
 
 info "Kubernetes context: $($KUBECTL config current-context 2>/dev/null || echo unknown)"
 [[ "$($KUBECTL get runtimeclass "$RUNTIME_CLASS" -o name 2>/dev/null)" == *"$RUNTIME_CLASS" ]] || \
@@ -154,15 +168,16 @@ if [[ -n "$containerd_pid" ]]; then
 fi
 
 if [[ -n "$PROXY_URL" ]]; then
+    proxy_yaml_val="$(yaml_string "$PROXY_URL")"
     proxy_env=$(cat <<EOF
         - name: HTTP_PROXY
-          value: "$PROXY_URL"
+          value: $proxy_yaml_val
         - name: HTTPS_PROXY
-          value: "$PROXY_URL"
+          value: $proxy_yaml_val
         - name: http_proxy
-          value: "$PROXY_URL"
+          value: $proxy_yaml_val
         - name: https_proxy
-          value: "$PROXY_URL"
+          value: $proxy_yaml_val
 EOF
     )
 else
@@ -170,17 +185,25 @@ else
     info "No workload proxy supplied; API access must work directly from the guest"
 fi
 
+node_name_line=""
+if [[ -n "$NODE_NAME" ]]; then
+    node_name_line="  nodeName: $(yaml_string "$NODE_NAME")"
+fi
+
+no_proxy_yaml_val="$(yaml_string "$NO_PROXY_VALUE")"
+
 manifest=$(mktemp)
 cat > "$manifest" <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
-  name: $POD_NAME
-  namespace: $NAMESPACE
+  name: $(yaml_string "$POD_NAME")
+  namespace: $(yaml_string "$NAMESPACE")
   labels:
     app: openai-workload
 spec:
-  runtimeClassName: $RUNTIME_CLASS
+  runtimeClassName: $(yaml_string "$RUNTIME_CLASS")
+${node_name_line}
   restartPolicy: Never
   automountServiceAccountToken: false
   securityContext:
@@ -192,7 +215,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: openai-workload
-      image: $IMAGE_REF
+      image: $(yaml_string "$IMAGE_REF")
       imagePullPolicy: Always
       securityContext:
         allowPrivilegeEscalation: false
@@ -204,37 +227,37 @@ spec:
         - name: OPENAI_API_KEY
           valueFrom:
             secretKeyRef:
-              name: $SECRET_NAME
-              key: $SECRET_KEY
+              name: $(yaml_string "$SECRET_NAME")
+              key: $(yaml_string "$SECRET_KEY")
         - name: OPENAI_API_ADDRESS
-          value: "$API_ADDRESS"
+          value: $(yaml_string "$API_ADDRESS")
         - name: NANO_BOT_MODEL
-          value: "$MODEL"
+          value: $(yaml_string "$MODEL")
         - name: FARADAY_SSL_VERIFY
-          value: "$FARADAY_SSL_VERIFY"
+          value: $(yaml_string "$FARADAY_SSL_VERIFY")
 $proxy_env
         - name: NO_PROXY
-          value: "$NO_PROXY_VALUE"
+          value: $no_proxy_yaml_val
         - name: no_proxy
-          value: "$NO_PROXY_VALUE"
+          value: $no_proxy_yaml_val
       volumeMounts:
         - name: confidential-workdir
           mountPath: /tmp
+          subPath: tmp
         - name: confidential-workdir
           mountPath: /var/tmp
+          subPath: var-tmp
         - name: confidential-workdir
           mountPath: /home/nano/.config
+          subPath: config
         - name: confidential-workdir
           mountPath: /home/nano/.local
+          subPath: local
   volumes:
     - name: confidential-workdir
       emptyDir:
-                sizeLimit: 1Gi
+        sizeLimit: 1Gi
 EOF
-
-if [[ -n "$NODE_NAME" ]]; then
-  sed -i "/^  runtimeClassName:/a\\  nodeName: $NODE_NAME" "$manifest"
-fi
 
 $KUBECTL delete pod "$POD_NAME" -n "$NAMESPACE" --ignore-not-found --wait=true >/dev/null
 $KUBECTL apply -f "$manifest"

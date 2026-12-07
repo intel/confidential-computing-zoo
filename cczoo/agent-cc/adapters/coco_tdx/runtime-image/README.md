@@ -39,8 +39,10 @@ The same arguments produce the other two combinations.
 ## Build inputs
 
 `KATA_VERSION`, `KATA_PACKAGE_SHA256`, `TD_SHIM_COMMIT`, `QEMU_COMMIT`, and
-`CLH_COMMIT` are build arguments. Keep the archive checksum pinned when changing
-the release version. The default release asset is:
+`CLH_COMMIT` are build arguments. Kubernetes, CNI, and rustup artifacts also
+have SHA256 build arguments. Keep every corresponding checksum pinned when
+changing a release version; the build fails closed on a mismatch. The default
+Kata release asset is:
 
 ```text
 kata-static-4.4.0-amd64.tar.zst

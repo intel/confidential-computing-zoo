@@ -22,10 +22,7 @@
 #   OPENAI_API_KEY      (required) API token.
 #   OPENAI_API_ADDRESS  (required) Base URL, e.g. https://api.openai.com/v1
 #   NANO_BOT_MODEL      (optional) Chat model name. Default: gpt-3.5-turbo
-#   FARADAY_SSL_VERIFY  (optional) Set to "none" to skip TLS certificate
-#                       verification (only needed if your outbound proxy
-#                       performs TLS interception with a self-signed CA).
-#                       Any other value (or unset) keeps verification on.
+#   FARADAY_SSL_VERIFY  (optional) Reserved; TLS verification is always enabled.
 require "openai"
 
 class TDXChatBot
@@ -36,14 +33,18 @@ class TDXChatBot
       exit 1
     end
 
+    if ENV["FARADAY_SSL_VERIFY"].to_s.downcase == "none"
+      warn "Disabling TLS certificate verification (FARADAY_SSL_VERIFY=none) is not permitted; install the proxy CA in the guest trust store instead."
+      exit 1
+    end
+
     @model = ENV.fetch("NANO_BOT_MODEL", "gpt-3.5-turbo")
-    ssl_verify = ENV["FARADAY_SSL_VERIFY"].to_s.downcase != "none"
 
     @client = OpenAI::Client.new(
       access_token: ENV["OPENAI_API_KEY"],
       uri_base: ENV["OPENAI_API_ADDRESS"]
     ) do |f|
-      f.ssl.verify = ssl_verify
+      f.ssl.verify = true
     end
   end
 

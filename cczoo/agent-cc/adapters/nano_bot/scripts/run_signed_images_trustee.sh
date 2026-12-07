@@ -144,9 +144,15 @@ cat > "$SIGNED_IMAGES_STATE_DIR/repository/default/$KBS_POLICY_NAME/$KBS_POLICY_
 }
 EOF
 
+KBS_SOCKETS="\"127.0.0.1:${KBS_PORT}\""
+if [[ "$KBS_GUEST_HOST" != "127.0.0.1" ]]; then
+  KBS_SOCKETS="\"127.0.0.1:${KBS_PORT}\", \"${KBS_GUEST_HOST}:${KBS_PORT}\""
+fi
+log "WARNING: Local PoC KBS uses insecure_http=true and insecure_key=true; do not expose this to untrusted networks or use in production."
+
 cat > "$KBS_CONFIG" <<EOF
 [http_server]
-sockets = ["0.0.0.0:${KBS_PORT}"]
+sockets = [${KBS_SOCKETS}]
 insecure_http = true
 
 [attestation_token]

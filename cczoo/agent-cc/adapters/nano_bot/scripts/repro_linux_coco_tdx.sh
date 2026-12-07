@@ -144,6 +144,12 @@ need_cmd() {
   }
 }
 
+yaml_string() {
+  local value="$1"
+  value="${value//\'/\'\'}"
+  printf "'%s'" "$value"
+}
+
 docker_exec() {
   "$CONTAINER_ENGINE" exec "$CONTAINER_NAME" env \
     -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY \
@@ -305,19 +311,23 @@ render_proxy_env_block() {
     return 0
   fi
 
+  local proxy_yaml no_proxy_yaml
+  proxy_yaml="$(yaml_string "$PROXY_URL")"
+  no_proxy_yaml="$(yaml_string "$NO_PROXY_VALUE")"
+
   cat <<EOF
         - name: HTTPS_PROXY
-          value: "${PROXY_URL}"
+          value: ${proxy_yaml}
         - name: HTTP_PROXY
-          value: "${PROXY_URL}"
+          value: ${proxy_yaml}
         - name: https_proxy
-          value: "${PROXY_URL}"
+          value: ${proxy_yaml}
         - name: http_proxy
-          value: "${PROXY_URL}"
+          value: ${proxy_yaml}
         - name: NO_PROXY
-          value: "${NO_PROXY_VALUE}"
+          value: ${no_proxy_yaml}
         - name: no_proxy
-          value: "${NO_PROXY_VALUE}"
+          value: ${no_proxy_yaml}
 EOF
 }
 
@@ -330,8 +340,8 @@ render_confidential_annotations() {
 
   printf '  annotations:\n'
   if [[ "$SIGNED_IMAGES_ENABLED" == "1" ]]; then
-    printf '    io.katacontainers.config.hypervisor.kernel_params: "agent.aa_kbc_params=cc_kbc::%s agent.image_policy_file=%s agent.enable_signature_verification=true"\n' \
-      "$SIGNED_IMAGES_KBS_URL" "$SIGNED_IMAGES_POLICY"
+    printf '    io.katacontainers.config.hypervisor.kernel_params: %s\n' \
+      "$(yaml_string "agent.aa_kbc_params=cc_kbc::${SIGNED_IMAGES_KBS_URL} agent.image_policy_file=${SIGNED_IMAGES_POLICY} agent.enable_signature_verification=true")"
   fi
   if [[ -n "$INITDATA_FILE" ]]; then
     initdata="$(gzip -c "$INITDATA_FILE" | base64 -w0)"
@@ -348,7 +358,6 @@ require "openssl"
 uri = URI(ENV.fetch("OPENAI_API_ADDRESS") + "/chat/completions")
 http = Net::HTTP.new(uri.host, uri.port)
 http.use_ssl = (uri.scheme == "https")
-http.verify_mode = OpenSSL::SSL::VERIFY_NONE if ENV["FARADAY_SSL_VERIFY"].to_s.downcase == "none"
 
 req = Net::HTTP::Post.new(uri)
 req["Authorization"] = "Bearer #{ENV.fetch("OPENAI_API_KEY")}"
@@ -418,6 +427,19 @@ preflight() {
 
   if [[ -z "$OPENAI_API_ADDRESS" ]]; then
     err "OPENAI_API_ADDRESS is required, e.g. https://api.openai.com/v1"
+    exit 1
+  fi
+
+  local value_name value
+  for value_name in POD_NAME PROBE_POD_NAME OPENAI_API_ADDRESS PROXY_URL NO_PROXY_VALUE NANO_BOT_MODEL WORKLOAD_NODE_NAME API_KEY_SECRET_NAME API_KEY_SECRET_KEY FARADAY_SSL_VERIFY; do
+    value="${!value_name}"
+    if [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+      err "$value_name must not contain newlines"
+      exit 1
+    fi
+  done
+  if [[ "${FARADAY_SSL_VERIFY,,}" == "none" ]]; then
+    err "Disabling TLS verification (FARADAY_SSL_VERIFY=none) is not permitted; install the proxy CA in the guest trust store instead."
     exit 1
   fi
 
@@ -665,7 +687,10 @@ ensure_api_key_secret() {
   fi
 
   log "Creating Kubernetes secret '$API_KEY_SECRET_NAME' from OPENAI_API_KEY."
-  docker_exec "kubectl create secret generic '$API_KEY_SECRET_NAME' --from-literal='$API_KEY_SECRET_KEY=$OPENAI_API_KEY'"
+  printf '%s' "$OPENAI_API_KEY" | "$CONTAINER_ENGINE" exec -i \
+    -e KUBECONFIG="$CONTAINER_KUBECONFIG" \
+    "$CONTAINER_NAME" kubectl create secret generic "$API_KEY_SECRET_NAME" \
+    --from-file="${API_KEY_SECRET_KEY}=/dev/stdin"
 }
 
 prepare_nano_bot_image() {
@@ -727,13 +752,14 @@ resolve_probe_image() {
 # Renders the nano_bot Pod manifest to a temp file using only environment
 # variables (no committed secrets/hostnames). Prints the rendered file path.
 render_nano_bot_manifest() {
-  local rendered="/tmp/${POD_NAME}.rendered.yaml"
+  local rendered
+  rendered="$(mktemp /tmp/nano-bot-manifest.XXXXXX.yaml)"
   local workload_node_name node_name_block=""
   local host_aliases_block proxy_env_block signed_images_annotations
 
   workload_node_name="$(detect_workload_node)"
   if [[ -n "$workload_node_name" ]]; then
-    node_name_block="  nodeName: ${workload_node_name}
+    node_name_block="  nodeName: $(yaml_string "$workload_node_name")
 "
   fi
 
@@ -745,7 +771,7 @@ render_nano_bot_manifest() {
 apiVersion: v1
 kind: Pod
 metadata:
-  name: ${POD_NAME}
+  name: $(yaml_string "$POD_NAME")
 ${signed_images_annotations}
 spec:
   runtimeClassName: kata-qemu-tdx-linux
@@ -760,8 +786,8 @@ ${node_name_block}${host_aliases_block}
       type: RuntimeDefault
   containers:
     - name: nano-bot
-      image: "${NANO_BOT_IMAGE}"
-      imagePullPolicy: ${IMAGE_PULL_POLICY}
+      image: $(yaml_string "$NANO_BOT_IMAGE")
+      imagePullPolicy: $(yaml_string "$IMAGE_PULL_POLICY")
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
@@ -793,26 +819,30 @@ ${node_name_block}${host_aliases_block}
         - name: OPENAI_API_KEY
           valueFrom:
             secretKeyRef:
-              name: "${API_KEY_SECRET_NAME}"
-              key: "${API_KEY_SECRET_KEY}"
+              name: $(yaml_string "$API_KEY_SECRET_NAME")
+              key: $(yaml_string "$API_KEY_SECRET_KEY")
         - name: OPENAI_API_ADDRESS
-          value: "${OPENAI_API_ADDRESS}"
+          value: $(yaml_string "$OPENAI_API_ADDRESS")
         - name: NANO_BOT_MODEL
-          value: "${NANO_BOT_MODEL}"
+          value: $(yaml_string "$NANO_BOT_MODEL")
         - name: NANO_BOTS_END_USER
           value: "default"
         - name: FARADAY_SSL_VERIFY
-          value: "${FARADAY_SSL_VERIFY}"
+          value: $(yaml_string "$FARADAY_SSL_VERIFY")
 ${proxy_env_block}
       volumeMounts:
         - name: confidential-workdir
           mountPath: /tmp
+          subPath: tmp
         - name: confidential-workdir
           mountPath: /var/tmp
+          subPath: var-tmp
         - name: confidential-workdir
           mountPath: /home/nano/.config
+          subPath: config
         - name: confidential-workdir
           mountPath: /home/nano/.local
+          subPath: local
   volumes:
     - name: confidential-workdir
       emptyDir:
@@ -825,13 +855,14 @@ YAMLEOF
 render_nano_bot_probe_manifest() {
   local probe_image="$1"
   local probe_pod="$PROBE_POD_NAME"
-  local rendered="/tmp/${probe_pod}.rendered.yaml"
+  local rendered
+  rendered="$(mktemp /tmp/nano-bot-probe.XXXXXX.yaml)"
   local workload_node_name node_name_block=""
   local host_aliases_block proxy_env_block signed_images_annotations
 
   workload_node_name="$(detect_workload_node)"
   if [[ -n "$workload_node_name" ]]; then
-    node_name_block="  nodeName: ${workload_node_name}
+    node_name_block="  nodeName: $(yaml_string "$workload_node_name")
 "
   fi
 
@@ -843,7 +874,7 @@ render_nano_bot_probe_manifest() {
 apiVersion: v1
 kind: Pod
 metadata:
-  name: ${probe_pod}
+  name: $(yaml_string "$probe_pod")
 ${signed_images_annotations}
 spec:
   restartPolicy: Never
@@ -859,8 +890,8 @@ ${node_name_block}${host_aliases_block}
       type: RuntimeDefault
   containers:
     - name: nano-bot
-      image: "${probe_image}"
-      imagePullPolicy: ${PROBE_IMAGE_PULL_POLICY}
+      image: $(yaml_string "$probe_image")
+      imagePullPolicy: $(yaml_string "$PROBE_IMAGE_PULL_POLICY")
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
@@ -880,14 +911,14 @@ ${node_name_block}${host_aliases_block}
         - name: OPENAI_API_KEY
           valueFrom:
             secretKeyRef:
-              name: "${API_KEY_SECRET_NAME}"
-              key: "${API_KEY_SECRET_KEY}"
+              name: $(yaml_string "$API_KEY_SECRET_NAME")
+              key: $(yaml_string "$API_KEY_SECRET_KEY")
         - name: OPENAI_API_ADDRESS
-          value: "${OPENAI_API_ADDRESS}"
+          value: $(yaml_string "$OPENAI_API_ADDRESS")
         - name: NANO_BOT_MODEL
-          value: "${NANO_BOT_MODEL}"
+          value: $(yaml_string "$NANO_BOT_MODEL")
         - name: NANO_BOT_TEST_PROMPT
-          value: "${NANO_BOT_TEST_PROMPT}"
+          value: $(yaml_string "$NANO_BOT_TEST_PROMPT")
         - name: TMPDIR
           value: "/tmp"
         - name: TMP
@@ -899,17 +930,21 @@ ${node_name_block}${host_aliases_block}
         - name: NANO_BOTS_CARTRIDGES_PATH
           value: "/home/nano/.local/share/nano-bots/cartridges"
         - name: FARADAY_SSL_VERIFY
-          value: "${FARADAY_SSL_VERIFY}"
+          value: $(yaml_string "$FARADAY_SSL_VERIFY")
 ${proxy_env_block}
       volumeMounts:
         - name: confidential-workdir
           mountPath: /tmp
+          subPath: tmp
         - name: confidential-workdir
           mountPath: /var/tmp
+          subPath: var-tmp
         - name: confidential-workdir
           mountPath: /home/nano/.config
+          subPath: config
         - name: confidential-workdir
           mountPath: /home/nano/.local
+          subPath: local
   volumes:
     - name: confidential-workdir
       emptyDir:
@@ -956,6 +991,7 @@ run_nano_bot_probe() {
 
   rendered="$(render_nano_bot_probe_manifest "$probe_image")"
   "$CONTAINER_ENGINE" cp "$rendered" "$CONTAINER_NAME:$CONTAINER_MANIFEST.probe"
+  rm -f "$rendered"
   recreate_pod_from_manifest "$probe_pod" "$CONTAINER_MANIFEST.probe" 1
   docker_exec "kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/'$probe_pod' --timeout=$WAIT_TIMEOUT" 2>/dev/null || {
     err "Probe pod $probe_pod did not complete successfully within $WAIT_TIMEOUT"
@@ -994,6 +1030,7 @@ run_workload() {
 
   log "Deploying CoCo TDX workload."
   "$CONTAINER_ENGINE" cp "$rendered" "$CONTAINER_NAME:$CONTAINER_MANIFEST"
+  rm -f "$rendered"
   recreate_pod_from_manifest "$POD_NAME" "$CONTAINER_MANIFEST" 1
 
   log "Waiting for pod $POD_NAME to start (timeout: $WAIT_TIMEOUT)"

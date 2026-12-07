@@ -91,6 +91,9 @@ CLH_INITRD="${COCO_ROOT}/prebuilt/kata/kata-containers-initrd-clh.img"
 [[ -f "${ARTIFACT_DIR}/clh/kata-containers-initrd-clh.img" ]] || fail "missing CLH initrd"
 [[ -f "${KERNEL}" ]] || fail "guest kernel not found: ${KERNEL}"
 [[ -f "${QEMU_INITRD}" ]] || fail "QEMU initrd not found: ${QEMU_INITRD}"
+[[ -z "$(find "${ARTIFACT_DIR}/qemu/qemu-tdshim-prefix" -type l -print -quit)" ]] || \
+  fail "QEMU artifact prefix must not contain symlinks"
+[[ "${EUID}" -eq 0 ]] || fail "install.sh must run as root"
 
 mkdir -p "${COCO_ROOT}/prebuilt/linux-coco-tdx" \
   "${COCO_ROOT}/prebuilt/clh" \
@@ -100,7 +103,9 @@ mkdir -p "${COCO_ROOT}/prebuilt/linux-coco-tdx" \
 
 install -m 0644 "${ARTIFACT_DIR}/qemu/final-linux.bin" "${FIRMWARE}"
 rm -rf "${QEMU_PREFIX}"
-cp -a "${ARTIFACT_DIR}/qemu/qemu-tdshim-prefix" "${QEMU_PREFIX}"
+cp -a --no-preserve=ownership "${ARTIFACT_DIR}/qemu/qemu-tdshim-prefix" "${QEMU_PREFIX}"
+chown -R root:root "${QEMU_PREFIX}"
+chmod -R go-w "${QEMU_PREFIX}"
 install -m 0755 "${ARTIFACT_DIR}/clh/cloud-hypervisor" "${CLH_PATH}"
 install -m 0644 "${ARTIFACT_DIR}/clh/kata-containers-initrd-clh.img" "${CLH_INITRD}"
 
@@ -117,9 +122,9 @@ python3 "${SCRIPT_DIR}/config/render_kata_configs.py" \
   --clh-initrd "${CLH_INITRD}" \
   --agent-proxy "${AGENT_PROXY}" \
   --agent-no-proxy "${AGENT_NO_PROXY}"
-install -m 0644 "${TMP_CONFIG}/configuration-qemu-tdx-tdshim.toml" \
+install -m 0600 "${TMP_CONFIG}/configuration-qemu-tdx-tdshim.toml" \
   "${COCO_ROOT}/config/configuration-qemu-tdx-tdshim.toml"
-install -m 0644 "${TMP_CONFIG}/configuration-clh-tdx-tdshim.toml" \
+install -m 0600 "${TMP_CONFIG}/configuration-clh-tdx-tdshim.toml" \
   "${COCO_ROOT}/config/configuration-clh-tdx-tdshim.toml"
 install -m 0644 "${SCRIPT_DIR}/config/62-kata-qemu-tdx-tdshim.toml" "${CONTAINERD_CONF_DIR}/"
 install -m 0644 "${SCRIPT_DIR}/config/63-kata-clh-tdx-tdshim.toml" "${CONTAINERD_CONF_DIR}/"

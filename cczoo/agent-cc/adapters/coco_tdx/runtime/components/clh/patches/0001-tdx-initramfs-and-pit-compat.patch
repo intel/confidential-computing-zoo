@@ -24,7 +24,7 @@ index af3e0dc..30d9904 100644
          use arch::x86_64::tdx::*;
          // Get the memory end *before* we start adding TDVF ram regions
          let boot_guest_memory = self
-@@ -2554,6 +2558,24 @@ impl Vm {
+@@ -2554,6 +2558,29 @@ impl Vm {
          // is safe to copy from the TDVF file into it.
          let guest_memory = self.memory_manager.lock().as_ref().unwrap().guest_memory();
          let mem = guest_memory.memory();
@@ -33,9 +33,16 @@ index af3e0dc..30d9904 100644
 +                .seek(SeekFrom::End(0))
 +                .map_err(Error::InitramfsLoad)?
 +                .try_into()
-+                .unwrap();
-+            initramfs.rewind().map_err(Error::InitramfsLoad)?;
++                .map_err(|_| Error::InitramfsLoad(std::io::Error::from(std::io::ErrorKind::InvalidInput)))?;
 +            let address = GuestAddress(0x290_0000);
++            if u32::try_from(size).is_err()
++                || address.0.checked_add(size as u64).map_or(true, |end| end > u64::from(u32::MAX))
++            {
++                return Err(Error::InitramfsLoad(std::io::Error::from(
++                    std::io::ErrorKind::InvalidInput,
++                )));
++            }
++            initramfs.rewind().map_err(Error::InitramfsLoad)?;
 +            mem.read_volatile_from(address, initramfs, size)
 +                .map_err(Error::InitramfsRead)?;
 +            info!(
@@ -97,7 +104,7 @@ index af3e0dc..30d9904 100644
 +                        .unwrap(),
 +                    initrd.address.raw_value(),
 +                    aligned_size,
-+                    false,
++                    true,
 +                )
 +            }
 +            .map_err(Error::CpuManager)?;
@@ -120,7 +127,7 @@ index af3e0dc..30d9904 100644
          };
 
          // On aarch64 the ACPI tables depend on the vCPU mpidr which is only
-@@ -2972,7 +3023,7 @@ impl Vm {
+@@ -2972,6 +3023,6 @@ impl Vm {
              // Let the hypervisor know which memory ranges are shared with the
              // guest. This prevents the guest from ignoring/discarding memory
              // regions provided by the host.

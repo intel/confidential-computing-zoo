@@ -68,9 +68,9 @@ runtime/dist/clh/cloud-hypervisor
 runtime/dist/clh/kata-containers-initrd-clh.img
 ```
 
-Add `--verify-reference` to print a match/difference diagnostic for the
-validated hashes. Rust and QEMU binaries can embed build paths and compiler
-metadata, so a hash difference is not treated as a functional build failure.
+Add `--verify-reference` to require every built artifact to match its validated
+hash. Build paths and compiler metadata must therefore match the validated
+environment when this security check is enabled.
 
 ## Install and register runtimes
 

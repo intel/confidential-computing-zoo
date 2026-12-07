@@ -21,16 +21,21 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATCH_DIR="${SCRIPT_DIR}/patches"
+RUNTIME_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+# shellcheck disable=SC1091
+source "${RUNTIME_DIR}/versions.env"
 
 CLH_REPO="${CLH_REPO:-https://github.com/fengyuleidian0615/cloud-hypervisor.git}"
 CLH_BRANCH="${CLH_BRANCH:-align-tdx-support-with-Linux-v6.16-v2-prefault}"
 CLH_COMMIT="${CLH_COMMIT:-e376782030684f086979113fb36960708e105ad2}"
-CLH_SRC_DIR="${CLH_SRC_DIR:-/tmp/cloud-hypervisor-src}"
+CLH_SRC_DIR="${CLH_SRC_DIR:-}"
 CLH_OUT_DIR="${CLH_OUT_DIR:-}"
 CLH_FEATURES="${CLH_FEATURES:-tdx}"
 CLH_JOBS="${CLH_JOBS:-}"
 SKIP_CLONE=0
 SKIP_PATCH=0
+REMOVE_SRC_DIR=0
+VERIFY_REFERENCE=0
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 info() { echo "INFO: $*"; }
@@ -52,6 +57,7 @@ Options:
   --jobs N            Parallel jobs for cargo build
   --skip-clone        Reuse existing --src-dir without cloning
   --skip-patch        Skip applying patches
+  --verify-reference  Require the binary to match the validated SHA256
   -h, --help          Show this help
 EOF
 }
@@ -68,6 +74,7 @@ while [[ $# -gt 0 ]]; do
     --jobs) CLH_JOBS="${2:?--jobs requires a number}"; shift 2 ;;
     --skip-clone) SKIP_CLONE=1; shift ;;
     --skip-patch) SKIP_PATCH=1; shift ;;
+    --verify-reference) VERIFY_REFERENCE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) fail "unknown option: $1" ;;
   esac
@@ -76,7 +83,17 @@ done
 command -v git >/dev/null 2>&1 || fail "git is required"
 command -v cargo >/dev/null 2>&1 || fail "cargo (Rust toolchain) is required"
 
-if [[ ! -d "$CLH_SRC_DIR" ]]; then
+if [[ -z "$CLH_SRC_DIR" ]]; then
+  CLH_SRC_DIR="$(mktemp -d -t cloud-hypervisor-src.XXXXXX)"
+  REMOVE_SRC_DIR=1
+  trap 'rm -rf "${CLH_SRC_DIR}"' EXIT
+fi
+[[ ! -L "$CLH_SRC_DIR" ]] || fail "source directory must not be a symlink: $CLH_SRC_DIR"
+mkdir -p -m 700 "$CLH_SRC_DIR"
+[[ "$(stat -c %u "$CLH_SRC_DIR")" == "${EUID}" ]] || fail "source directory is not owned by the current user: $CLH_SRC_DIR"
+chmod 700 "$CLH_SRC_DIR"
+
+if [[ ! -d "$CLH_SRC_DIR/.git" ]]; then
   (( SKIP_CLONE == 0 )) || fail "--skip-clone set, but $CLH_SRC_DIR does not exist"
   info "Fetching Cloud Hypervisor $CLH_COMMIT from $CLH_BRANCH into $CLH_SRC_DIR..."
   git init --quiet "$CLH_SRC_DIR"
@@ -87,6 +104,10 @@ else
   info "Using existing source directory: $CLH_SRC_DIR"
 fi
 
+git -C "$CLH_SRC_DIR" fetch origin "$CLH_COMMIT"
+git -C "$CLH_SRC_DIR" checkout --quiet --detach "$CLH_COMMIT"
+git -C "$CLH_SRC_DIR" reset --hard HEAD
+git -C "$CLH_SRC_DIR" clean -ffdx
 actual_commit="$(git -C "$CLH_SRC_DIR" rev-parse HEAD)"
 [[ "$actual_commit" == "$CLH_COMMIT" ]] || \
   fail "source commit mismatch: expected $CLH_COMMIT, got $actual_commit"
@@ -123,6 +144,11 @@ cargo "${cargo_args[@]}"
 
 BIN_PATH="$CLH_SRC_DIR/target/release/cloud-hypervisor"
 [[ -x "$BIN_PATH" ]] || fail "expected binary not found: $BIN_PATH"
+actual_clh="$(sha256sum "$BIN_PATH" | awk '{print $1}')"
+info "Cloud Hypervisor SHA256: ${actual_clh} (validated: ${CLH_VALIDATED_SHA256})"
+if (( VERIFY_REFERENCE )) && [[ "${actual_clh}" != "${CLH_VALIDATED_SHA256}" ]]; then
+  fail "Cloud Hypervisor reference hash mismatch: expected ${CLH_VALIDATED_SHA256}, got ${actual_clh}"
+fi
 
 if [[ -n "$CLH_OUT_DIR" ]]; then
   mkdir -p "$CLH_OUT_DIR"

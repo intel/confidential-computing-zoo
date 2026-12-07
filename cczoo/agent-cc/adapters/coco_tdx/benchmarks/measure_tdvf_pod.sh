@@ -77,6 +77,7 @@ set -euo pipefail
 export KUBECONFIG="${KUBECONFIG:-/etc/kubernetes/super-admin.conf}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
+yaml_string() { python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$1"; }
 vmm_pids() { pgrep -f 'qemu-system-x86_64|cloud-hypervisor' || true; }
 
 cleanup_name() {
@@ -130,11 +131,11 @@ metadata:
     app: coco-measure
 ${mem_yaml}
 spec:
-  runtimeClassName: ${RUNTIME}
+  runtimeClassName: $(yaml_string "$RUNTIME")
   restartPolicy: Never
   containers:
   - name: pause
-    image: ${IMAGE}
+    image: $(yaml_string "$IMAGE")
     imagePullPolicy: IfNotPresent
 EOF
   vmm_ns=""

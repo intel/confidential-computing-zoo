@@ -58,12 +58,16 @@ spec:
       volumeMounts:
         - name: confidential-workdir
           mountPath: /tmp
+          subPath: tmp
         - name: confidential-workdir
           mountPath: /var/tmp
+          subPath: var-tmp
         - name: confidential-workdir
           mountPath: /home/nano/.config
+          subPath: config
         - name: confidential-workdir
           mountPath: /home/nano/.local
+          subPath: local
   volumes:
     - name: confidential-workdir
       emptyDir:
