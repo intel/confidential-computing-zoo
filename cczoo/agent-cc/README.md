@@ -93,12 +93,11 @@ The identity verification system supports Non-SPIFFE and SPIFFE strategies. In t
 ## Quick Start
 
 For OpenClaw sandbox setup and local Ollama integration, see the
-[OpenClaw adapter guide](./adapters/OpenClaw/openclaw_to_service_protection.md).
-The OpenViking official-image deployment is currently fail-closed because the
-TC-API launch path cannot guarantee loopback-only exposure or validated
-configuration/data mounts. See the [OpenViking adapter guide](./adapters/OpenViking/README.md)
-for details; the previous one-click end-to-end workflow is not currently
-available.
+[OpenClaw adapter guide](./adapters/OpenClaw/openclaw_to_service_protection.md) and the
+[OpenClaw Confidential Agent Best Practices](./best-practices/README.md).
+For OpenViking workload-attestation deployment (using the TC-API `nginx-spiffe` profile with LUKS-encrypted storage and host-managed mTLS), see the
+[OpenViking adapter guide](./adapters/OpenViking/README.md). Note that the legacy
+`scripts/launch_openviking.sh` generic launch path remains fail-closed.
 
 ## Project Status
 
@@ -112,20 +111,23 @@ Status: ✅ Completed　🚧 In progress
 
 [Core Services](core/README.md) implement the three architecture requirements described above:
 
-- ✅ **[TC API](core/tc_api)**: Trusted build/publish/launch control path for build-to-runtime verification and policy enforcement.
-- ✅ **[Trusted Log (TLog)](core/tlog)**: Immutable, signed runtime evidence and audit trail.
-- 🚧 **Argus (Trusted Service Composition)**: Architecture for cross-service trusted admission and interaction.
+- ✅ **[TC API](core/tc_api/README.md)**: Trusted build/publish/launch control path for build-to-runtime verification and policy enforcement.
+- ✅ **[Trusted Log (TLog)](core/tlog/README.md)**: Immutable, signed runtime evidence and audit trail.
+- ✅ **[Argus (Trusted Service Composition)](core/argus/README.md)**: Runtime A2S verification (Guard/Provider) and SPIRE Node/Workload Attestation (`nginx-spiffe`) available; automated OpenClaw connector integration and general cross-TD mesh remain in progress.
 
 **Adapters × Deployment Mode**
 
-Status applies to each combination: ✅ implementation or example available; 🚧 in progress or awaiting validation; — not applicable/not currently provided.
+Status applies to each combination: ✅ implementation or example available (refer to each adapter guide for hardware E2E validation scope); 🚧 in progress or awaiting validation; — not applicable/not currently provided.
 
-| Adapter/capability | Single TD | Container execution within a single TD | Task-partitioned TDs (CoCo/Kata or TD + cc-sandbox) |
+| Adapter/capability | Native process in one TD | Containerized in one TD | Separate confidential TD per task (CoCo/Kata) |
 | --- | --- | --- | --- |
 | [Ollama LLM service](./adapters/Ollama/README.md) | ✅ | 🚧 | 🚧 |
-| [OpenClaw](./adapters/OpenClaw/README.md) | ✅ | ✅ | — |
-| [Hermes Agent](./adapters/Hermes/README.md) | ✅ | 🚧 | 🚧 |
-| Third-party service communication | 🚧 | 🚧 | 🚧 |
+| [OpenClaw](./adapters/OpenClaw/openclaw_to_service_protection.md) | ✅ | ✅ | ✅ ([CoCo TDX](./adapters/coco_tdx/README.md)) |
+| [Hermes Agent](./adapters/Hermes/README.md) | ✅ | 🚧 | — |
+| [OpenViking](./adapters/OpenViking/README.md) | — | ✅ (`nginx-spiffe`) | — |
+| [CoCo TDX](./adapters/coco_tdx/README.md) | — | — | ✅ |
+| [nano_bot](./adapters/nano_bot/README.md) | — | — | ✅ |
+| [Trusted service communication (Argus)](./core/argus/README.md) | ✅ (A2S Guard/Provider) | ✅ (SPIRE mTLS / `nginx-spiffe`) | ✅ (A2S) / 🚧 (SPIRE multi-node, mesh) |
 
 For configuring Ollama as OpenClaw's primary model, see the
 [connector guide](./adapters/OpenClaw/openclaw_to_service_protection.md#configure-ollama-as-the-primary-model).

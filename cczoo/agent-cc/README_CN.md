@@ -86,6 +86,11 @@ TD 是全生命周期数据保护的信任基础。Agent 进程运行在硬件�
 
 该身份验证系统包括 Non-SPIFFE 和 SPIFFE 两种策略，在 Non-SPIFFE 策略中，服务经由 TC-API 启动，并通过 Evidence Engine 将 TEE 信息和自定义的服务实例身份信息绑定到交互流程中，然后在 Agent 侧的 Trust Guard 对服务身份进行认证。在 SPIFFE 策略中，将 TEE 信息同服务实例的 SPIFFE 身份信息进行绑定，并随后通过 Trust Guard 进行认证。
 
+## 快速开始
+
+OpenClaw 沙箱部署与本地 Ollama 集成请参考[OpenClaw 适配器指南](./adapters/OpenClaw/openclaw_to_service_protection_CN.md)以及[OpenClaw 机密部署最佳实践](./best-practices/README_CN.md)。
+OpenViking 工作负载证明部署（基于 TC-API `nginx-spiffe` profile、LUKS 加密存储及宿主机托管 mTLS）请参考[OpenViking 适配器指南](./adapters/OpenViking/README.md)；注意旧版通用启动脚本 `scripts/launch_openviking.sh` 仍保持 fail-closed。
+
 ## 项目状态
 
 状态：✅ 已完成　🚧 进行中
@@ -96,18 +101,24 @@ TD 是全生命周期数据保护的信任基础。Agent 进程运行在硬件�
 
 **核心服务**
 
-核心服务用于实现上述三项架构要求：
-- ✅ **[TC-API](core/tc_api)**：可信构建、发布与启动控制路径，用于构建到运行时的校验与策略执行。
-- ✅ **[Trusted Log (TLog)](core/tlog)**：不可篡改、带签名的运行时证据与审计轨迹。
-- 🚧 **Argus（可信服务组合）**：面向跨服务可信接入与可信交互的架构。
+[核心服务](core/README.md)用于实现上述三项架构要求：
+
+- ✅ **[TC-API](core/tc_api/README.md)**：可信构建、发布与启动控制路径，用于构建到运行时的校验与策略执行。
+- ✅ **[Trusted Log (TLog)](core/tlog/README.md)**：不可篡改、带签名的运行时证据与审计轨迹。
+- ✅ **[Argus（可信服务组合）](core/argus/README.md)**：已提供 A2S 运行时验证（Guard/Provider）及 SPIRE 节点/工作负载证明（`nginx-spiffe`）；OpenClaw 自动连接器集成与通用跨 TD 服务网格仍在推进中。
 
 **适配器 × 部署方式**
 
-状态标注到具体组合：✅ 已有实现或示例；🚧 进行中或尚待验证；— 不适用/暂无该部署形态。
+状态标注到具体组合：✅ 已有实现或示例（硬件端到端验证范围以各适配器文档为准）；🚧 进行中或尚待验证；— 不适用/暂无该部署形态。
 
-| 适配器/能力 | 单一 TD | 单一 TD 内的容器执行 | 按任务划分的 TD（CoCo/Kata 或 TD + cc-sandbox） |
+| 适配器/能力 | 单一 TD 内原生进程 | 单一 TD 内容器化部署 | 按任务划分的独立机密 TD（CoCo/Kata） |
 | --- | --- | --- | --- |
-| [Ollama LLM 服务](./adapters/Ollama/README_CN.md) | ✅ | 🚧 | 🚧 |
-| [OpenClaw](./adapters/OpenClaw/README_CN.md) | ✅ | ✅ | — |
-| [Hermes Agent](./adapters/Hermes/README_CN.md) | ✅ | 🚧 | 🚧 |
-| 第三方服务通信 | 🚧 | 🚧 | 🚧 |
+| [Ollama LLM 服务](./adapters/Ollama/README.md) | ✅ | 🚧 | 🚧 |
+| [OpenClaw](./adapters/OpenClaw/openclaw_to_service_protection_CN.md) | ✅ | ✅ | ✅（[CoCo TDX](./adapters/coco_tdx/README.md)） |
+| [Hermes Agent](./adapters/Hermes/README.md) | ✅ | 🚧 | — |
+| [OpenViking](./adapters/OpenViking/README.md) | — | ✅（`nginx-spiffe`） | — |
+| [CoCo TDX](./adapters/coco_tdx/README.md) | — | — | ✅ |
+| [nano_bot](./adapters/nano_bot/README.md) | — | — | ✅ |
+| [第三方服务通信（Argus）](./core/argus/README.md) | ✅（A2S Guard/Provider） | ✅（SPIRE mTLS / `nginx-spiffe`） | ✅（A2S）/ 🚧（SPIRE 多节点、网格） |
+
+将 Ollama 配置为 OpenClaw 主模型的说明请参见[OpenClaw 适配器指南](./adapters/OpenClaw/openclaw_to_service_protection_CN.md)。

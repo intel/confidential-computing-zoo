@@ -98,11 +98,10 @@ pass caller-controlled Docker command strings.
 
 ## OpenViking integration status
 
-The OpenViking adapter's official-image launcher currently fails closed because
-the TC-API launch path uses host networking and lacks structured
-loopback-only-port and validated configuration/data-mount options. The previous
-one-click end-to-end workflow is therefore unavailable; see the
-[OpenViking adapter guide](../OpenViking/README.md) for the current limitation.
+For OpenViking workload-attested deployment using the TC-API `nginx-spiffe`
+profile (with LUKS-encrypted storage and host-managed mTLS), see the
+[OpenViking adapter guide](../OpenViking/README.md). The legacy
+`scripts/launch_openviking.sh` generic launch path remains fail-closed.
 Do not treat `connect_openclaw_openviking.sh` as a workload launcher; it only
 connects to services that are already running.
 

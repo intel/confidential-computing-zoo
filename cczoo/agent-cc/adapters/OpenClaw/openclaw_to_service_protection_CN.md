@@ -91,10 +91,7 @@ Docker 命令字符串。
 
 ## OpenViking 集成状态
 
-OpenViking 官方镜像启动脚本目前会 fail-closed，因为 TC-API 启动路径使用
-host network，且缺少仅 loopback 端口暴露以及经过路径校验的配置/数据卷挂载
-参数。因此，之前的一键端到端流程暂不可用；当前限制请参考
-[OpenViking 适配器指南](../OpenViking/README_CN.md)。
+OpenViking 工作负载证明部署（基于 TC-API `nginx-spiffe` profile、LUKS 加密存储及宿主机托管 mTLS）请参考[OpenViking 适配器指南](../OpenViking/README_CN.md)。旧版通用启动脚本 `scripts/launch_openviking.sh` 仍保持 fail-closed。
 `connect_openclaw_openviking.sh` 不是 workload 启动器，只连接已经运行的服务。
 
 ## 安全边界
