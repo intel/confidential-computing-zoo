@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Deploy OpenClaw in the Linux TDX Kata runtime without host Docker access.
+# Deploy OpenClaw in the selectable Linux TDX Kata runtime without host Docker access.
 
 set -euo pipefail
 
@@ -32,7 +32,7 @@ Options:
   --image IMAGE            Image (default: docker.io/library/openclaw-coco-tdx:latest)
   --pod NAME               Pod name (default: openclaw-coco-tdx-gateway)
   --namespace NAME         Namespace (default: default)
-  --runtime-class CLASS    RuntimeClass (default: kata-qemu-tdx-linux)
+  --runtime-class CLASS    RuntimeClass (default: kata-selected)
   --api-secret NAME        Secret containing API key (default: agent-api-key)
   --api-secret-key KEY     Key inside api-secret (default: OPENAI_API_KEY)
   --gateway-secret NAME    Secret containing OPENCLAW_GATEWAY_TOKEN (default: openclaw-gateway-token)
@@ -55,7 +55,7 @@ EOF
 IMAGE="${OPENCLAW_IMAGE:-docker.io/library/openclaw-coco-tdx:latest}"
 POD_NAME="${OPENCLAW_POD_NAME:-openclaw-coco-tdx-gateway}"
 NAMESPACE="${OPENCLAW_NAMESPACE:-default}"
-RUNTIME_CLASS="${OPENCLAW_RUNTIME_CLASS:-kata-qemu-tdx-linux}"
+RUNTIME_CLASS="${OPENCLAW_RUNTIME_CLASS:-kata-selected}"
 API_SECRET="${OPENCLAW_API_SECRET:-agent-api-key}"
 API_SECRET_KEY="${OPENCLAW_API_SECRET_KEY:-OPENAI_API_KEY}"
 GATEWAY_SECRET="${OPENCLAW_GATEWAY_SECRET:-openclaw-gateway-token}"
@@ -67,6 +67,7 @@ NODE_NAME="${OPENCLAW_NODE_NAME:-}"
 SIGNED_IMAGES="${OPENCLAW_SIGNED_IMAGES:-0}"
 KBS_URL="${OPENCLAW_KBS_URL:-}"
 IMAGE_POLICY="${OPENCLAW_IMAGE_POLICY:-}"
+BASE_KERNEL_PARAMS="${OPENCLAW_BASE_KERNEL_PARAMS:-}"
 DELETE_EXISTING=0
 KUBECTL="${KUBECTL:-kubectl}"
 
@@ -93,7 +94,7 @@ while (($#)); do
 done
 
 command -v "$KUBECTL" >/dev/null 2>&1 || fail "kubectl is not available"
-for value_name in IMAGE POD_NAME NAMESPACE RUNTIME_CLASS API_SECRET API_SECRET_KEY GATEWAY_SECRET MODEL MAX_TOKENS PROXY_URL NO_PROXY_VALUE NODE_NAME KBS_URL IMAGE_POLICY; do
+for value_name in IMAGE POD_NAME NAMESPACE RUNTIME_CLASS API_SECRET API_SECRET_KEY GATEWAY_SECRET MODEL MAX_TOKENS PROXY_URL NO_PROXY_VALUE NODE_NAME KBS_URL IMAGE_POLICY BASE_KERNEL_PARAMS; do
   value="${!value_name}"
   [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] || fail "$value_name contains a newline"
 done
@@ -105,6 +106,7 @@ done
 if [[ "$SIGNED_IMAGES" == "1" ]]; then
   [[ "$KBS_URL" =~ ^https?://[^[:space:]]+$ ]] || fail "signed image verification requires a valid --kbs-url"
   [[ "$IMAGE_POLICY" =~ ^kbs:///[^[:space:]]+$ ]] || fail "signed image verification requires a valid --image-policy"
+  [[ -n "$BASE_KERNEL_PARAMS" ]] || fail "signed image verification requires OPENCLAW_BASE_KERNEL_PARAMS"
 fi
 
 yaml_string() {
@@ -117,7 +119,7 @@ manifest="$(mktemp)"
 trap 'rm -f "$manifest"' EXIT
 if [[ "$SIGNED_IMAGES" == "1" ]]; then
   signed_images_annotations="  annotations:
-    io.katacontainers.config.hypervisor.kernel_params: $(yaml_string "agent.aa_kbc_params=cc_kbc::$KBS_URL agent.image_policy_file=$IMAGE_POLICY agent.enable_signature_verification=true")"
+    io.katacontainers.config.hypervisor.kernel_params: $(yaml_string "$BASE_KERNEL_PARAMS agent.aa_kbc_params=cc_kbc::$KBS_URL agent.image_policy_file=$IMAGE_POLICY agent.enable_signature_verification=true")"
 else
   signed_images_annotations=""
 fi

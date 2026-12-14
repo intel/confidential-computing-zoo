@@ -171,6 +171,7 @@ RUN arch=amd64 \
 COPY --from=selected-runtime /opt/kata /opt/kata
 COPY cczoo/agent-cc/adapters/coco_tdx/runtime/versions.env /src/versions.env
 COPY cczoo/agent-cc/adapters/coco_tdx/runtime-image/configure-runtime.py /usr/local/bin/configure-runtime
+COPY --chmod=0755 cczoo/agent-cc/adapters/coco_tdx/runtime-image/verify-selected.sh /usr/local/bin/verify-selected
 COPY cczoo/agent-cc/adapters/coco_tdx/runtime-image/containerd-selected.toml /etc/containerd/conf.d/50-selected-runtime.toml
 
 RUN kata_version_override="${KATA_VERSION-}" \
@@ -189,6 +190,7 @@ RUN kata_version_override="${KATA_VERSION-}" \
     && printf 'KATA_VERSION=%s\nVMM=%s\nBOOT_MODE=%s\n' \
         "${KATA_VERSION}" "${VMM}" "${BOOT_MODE}" > /opt/coco/metadata/runtime.env \
     && test -x /usr/local/bin/kubeadm \
+    && test -x /usr/local/bin/verify-selected \
     && test -x /opt/kata/bin/containerd-shim-kata-v2
 
 ENV PATH="/opt/kata/bin:/usr/local/bin:${PATH}" \
