@@ -71,7 +71,7 @@ def test_main_fetch_and_run_real_rekor_smoke(monkeypatch):
             }
             return token
 
-    monkeypatch.setattr(oidc_preflight.Issuer, "production", staticmethod(lambda: DummyIssuer()))
+    monkeypatch.setattr(oidc_preflight, "get_sigstore_issuer", lambda: DummyIssuer())
     monkeypatch.setattr(oidc_preflight, "_utc_now_epoch", lambda: now)
 
     def fake_run(command, env, check):
@@ -125,7 +125,7 @@ def test_fetch_opens_browser_via_helper(monkeypatch):
             oidc_preflight.sigstore_oidc.webbrowser.open("http://localhost:12345")
             return token
 
-    monkeypatch.setattr(oidc_preflight.Issuer, "production", staticmethod(lambda: DummyIssuer()))
+    monkeypatch.setattr(oidc_preflight, "get_sigstore_issuer", lambda: DummyIssuer())
     monkeypatch.setattr(oidc_preflight, "_open_login_browser", lambda url: calls.setdefault("browser_url", url) or True)
 
     fetched = oidc_preflight._fetch_token(
@@ -146,7 +146,7 @@ def test_fetch_force_oob_skips_browser_helper(monkeypatch):
             calls["force_oob"] = force_oob
             return token
 
-    monkeypatch.setattr(oidc_preflight.Issuer, "production", staticmethod(lambda: DummyIssuer()))
+    monkeypatch.setattr(oidc_preflight, "get_sigstore_issuer", lambda: DummyIssuer())
     monkeypatch.setattr(oidc_preflight, "_open_login_browser", lambda url: calls.__setitem__("browser_called", True))
 
     fetched = oidc_preflight._fetch_token(
@@ -172,7 +172,7 @@ def test_main_fetch_and_run_real_rekor_oci_multi_chain_smoke(monkeypatch):
             }
             return token
 
-    monkeypatch.setattr(oidc_preflight.Issuer, "production", staticmethod(lambda: DummyIssuer()))
+    monkeypatch.setattr(oidc_preflight, "get_sigstore_issuer", lambda: DummyIssuer())
     monkeypatch.setattr(oidc_preflight, "_utc_now_epoch", lambda: now)
 
     def fake_run(command, env, check):
@@ -213,7 +213,7 @@ def test_main_does_not_run_smoke_when_preflight_fails(monkeypatch):
         def identity_token(self, client_id="sigstore", client_secret="", force_oob=False):
             return token
 
-    monkeypatch.setattr(oidc_preflight.Issuer, "production", staticmethod(lambda: DummyIssuer()))
+    monkeypatch.setattr(oidc_preflight, "get_sigstore_issuer", lambda: DummyIssuer())
     monkeypatch.setattr(oidc_preflight, "_utc_now_epoch", lambda: now)
 
     def fake_run(command, env, check):

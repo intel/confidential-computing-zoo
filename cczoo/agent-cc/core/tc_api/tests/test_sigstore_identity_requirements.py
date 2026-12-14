@@ -263,7 +263,7 @@ def test_missing_sigstore_identity_detail_includes_interactive_urls():
 
 def test_sigstore_identity_token_start_endpoint_returns_auth_url():
     with patch("tc_api.transparency.commit_client.TrustedLogAPI.init_chain", return_value=None), patch(
-        "sigstore.oidc.Issuer.production"
+        "tc_api.identity.sigstore_oauth.get_sigstore_issuer"
     ) as mock_production, patch(
         "tc_api.api.sigstore_support._start_sigstore_login",
         return_value={
@@ -406,7 +406,7 @@ def test_sigstore_callback_page_returns_token_metadata():
     })
 
     with patch("tc_api.transparency.commit_client.TrustedLogAPI.init_chain", return_value=None), patch(
-        "sigstore.oidc.Issuer.production"
+        "tc_api.identity.sigstore_oauth.get_sigstore_issuer"
     ) as mock_production, patch(
         "tc_api.api.sigstore_support._get_sigstore_login_session_by_state",
         return_value={"operation": "build", "session_id": "sess-123"},
@@ -437,7 +437,7 @@ def test_sigstore_callback_page_returns_token_metadata():
 
 def test_sigstore_interactive_login_page_references_token_endpoint():
     with patch("tc_api.transparency.commit_client.TrustedLogAPI.init_chain", return_value=None), patch(
-        "sigstore.oidc.Issuer.production"
+        "tc_api.identity.sigstore_oauth.get_sigstore_issuer"
     ) as mock_production:
         mock_production.return_value.identity_token.return_value = "fake-identity-token"
         with TestClient(app) as client:
@@ -453,7 +453,7 @@ def test_sigstore_interactive_login_page_references_token_endpoint():
 
 def test_sigstore_interactive_login_page_can_continue_existing_session():
     with patch("tc_api.transparency.commit_client.TrustedLogAPI.init_chain", return_value=None), patch(
-        "sigstore.oidc.Issuer.production"
+        "tc_api.identity.sigstore_oauth.get_sigstore_issuer"
     ) as mock_production, patch(
         "tc_api.api.sigstore_support._get_sigstore_login_session",
         return_value={
@@ -482,7 +482,7 @@ def test_sigstore_identity_token_complete_accepts_provider_callback_url():
     })
 
     with patch("tc_api.transparency.commit_client.TrustedLogAPI.init_chain", return_value=None), patch(
-        "sigstore.oidc.Issuer.production"
+        "tc_api.identity.sigstore_oauth.get_sigstore_issuer"
     ) as mock_production, patch(
         "tc_api.api.sigstore_support._complete_sigstore_login_from_redirect_url",
         return_value={

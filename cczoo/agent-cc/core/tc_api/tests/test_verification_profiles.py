@@ -251,8 +251,8 @@ def test_launch_async_emits_launch_profile_fields(tmp_path):
         patch("tc_api.api.workflows.docker_service.verify_chain_state", return_value="success"), \
         patch("tc_api.api.workflows.docker_service.update_launch_status"), \
         patch("tc_api.api.workflows.docker_service.update_transparencylog_status"), \
-        patch("sigstore.oidc.Issuer.production") as mock_production:
-        mock_production.return_value.identity_token.return_value = "token"
+        patch("tc_api.identity.sigstore_oauth.get_sigstore_issuer") as mock_issuer:
+        mock_issuer.return_value.identity_token.return_value = "token"
         asyncio.run(
             launch_container_async(
                 request,

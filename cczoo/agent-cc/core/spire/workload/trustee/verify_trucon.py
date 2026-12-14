@@ -34,12 +34,19 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from sigstore._internal.rekor.checkpoint import SignedCheckpoint
 from sigstore._internal.rekor.client import RekorClient
-from sigstore._internal.trust import Keyring, TrustedRoot
-from sigstore.models import LogEntry, VerificationMaterial
+from sigstore._internal.trust import Keyring
+try:
+    from sigstore.models import TrustedRoot, TransparencyLogEntry as LogEntry
+    from sigstore_models.common.v1 import PublicKey, PublicKeyDetails
+    from sigstore_models.bundle.v1 import VerificationMaterial as RawVerificationMaterial
+except ImportError:
+    from sigstore._internal.trust import TrustedRoot
+    from sigstore.models import LogEntry
+    from sigstore_protobuf_specs.dev.sigstore.common.v1 import PublicKey, PublicKeyDetails
+    from sigstore_protobuf_specs.dev.sigstore.bundle.v1 import VerificationMaterial as RawVerificationMaterial
+from sigstore.models import VerificationMaterial
 from sigstore.verify import Verifier
 from sigstore.verify.policy import Identity
-from sigstore_protobuf_specs.dev.sigstore.common.v1 import PublicKey, PublicKeyDetails
-from sigstore_protobuf_specs.dev.sigstore.bundle.v1 import VerificationMaterial as RawVerificationMaterial
 from tlog.digest import canonical_json, compute_entry_digest, compute_event_digest
 from tlog.backends.rekor.adapter import parse_log_reference
 
@@ -145,7 +152,11 @@ class LogVerifier:
         self.sigstore = None
         if config.get("sigstore_trusted_root_path"):
             require(config.get("signer_identity") and config.get("signer_issuer"), "pin the initialization signer identity and issuer")
-            self.sigstore = Verifier(rekor=RekorClient(self.url), trusted_root=TrustedRoot.from_file(config["sigstore_trusted_root_path"]))
+            trusted_root = TrustedRoot.from_file(config["sigstore_trusted_root_path"])
+            try:
+                self.sigstore = Verifier(rekor=RekorClient(self.url), trusted_root=trusted_root)
+            except TypeError:
+                self.sigstore = Verifier(trusted_root=trusted_root)
         require(self.init_keys or self.sigstore, "initialization signer trust is not configured")
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler(proxies), NoRedirect())
         self.deadline = time.monotonic() + 45
@@ -180,7 +191,11 @@ class LogVerifier:
         # A pinned Rekor checkpoint authenticates log inclusion. The DSSE
         # signature below separately authenticates the recorded event payload.
         # Verify the original body, before materializing the detached payload.
-        entry = LogEntry._from_response({uuid: raw})
+        entry = (
+            LogEntry._from_v1_response({uuid: raw})
+            if hasattr(LogEntry, "_from_v1_response")
+            else LogEntry._from_response({uuid: raw})
+        )
         require(uuid[-64:] == hashlib.sha256(b"\x00" + b64(raw["body"])).hexdigest(), "UUID does not identify this leaf")
         proof = raw["verification"]["inclusionProof"]
         # Merkle proofs use a tree-local index; the SET signs Rekor's global

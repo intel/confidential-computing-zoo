@@ -192,9 +192,9 @@ def harness(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def patched_lifespan():
     with patch("tc_api.transparency.commit_client.TrustedLogAPI.init_chain", return_value=None), patch(
-        "sigstore.oidc.Issuer.production"
-    ) as mock_production:
-        mock_production.return_value.identity_token.return_value = "fake-identity-token"
+        "tc_api.identity.sigstore_oauth.get_sigstore_issuer"
+    ) as mock_issuer:
+        mock_issuer.return_value.identity_token.return_value = "fake-identity-token"
         yield
 
 

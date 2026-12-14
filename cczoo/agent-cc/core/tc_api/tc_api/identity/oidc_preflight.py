@@ -28,6 +28,7 @@ import requests
 from sigstore.oidc import IdentityToken, Issuer
 import sigstore.oidc as sigstore_oidc
 from .sigstore_identity import cache_sigstore_identity_token
+from .sigstore_oauth import get_sigstore_issuer
 
 
 DEFAULT_TOKEN_ENV = "TC_API_REAL_REKOR_IDENTITY_TOKEN"
@@ -103,7 +104,7 @@ def _open_login_browser(url: str) -> bool:
 
 
 def _fetch_token(args: argparse.Namespace) -> str:
-    issuer = Issuer.production()
+    issuer = get_sigstore_issuer()
     original_open = sigstore_oidc.webbrowser.open
     sigstore_oidc.webbrowser._oidc_preflight_original_open = original_open
     if not args.force_oob:
