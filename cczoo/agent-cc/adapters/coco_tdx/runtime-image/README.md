@@ -82,6 +82,17 @@ cat /opt/kata/share/selected-runtime.env
 selected-vmm --version
 ```
 
+After registering `kata-selected` and bootstrapping the cluster, run the
+smoke test installed in the runtime image:
+
+```bash
+verify-selected
+```
+
+The smoke test proves container creation, workload execution, and visibility of
+the TDX guest interface. It is not a remote-attestation, Quote, image-policy, or
+end-to-end Agent-CC service test.
+
 ## Adding another VMM
 
 Add its release binary path and compatibility build branch to

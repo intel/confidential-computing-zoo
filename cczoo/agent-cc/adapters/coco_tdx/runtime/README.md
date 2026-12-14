@@ -1,7 +1,7 @@
 # Reproduce CoCo + td-shim
 
 This directory contains the source-level inputs needed to reproduce the two
-validated Intel TDX paths:
+Intel TDX td-shim build paths:
 
 - `kata-qemu-tdx-tdshim`: qemu-fan QEMU 11.0.3 + td-shim + Kata agent
 - `kata-clh-tdx-tdshim`: patched Cloud Hypervisor v54.0.0 + td-shim + Kata agent
@@ -24,10 +24,10 @@ The configurations do not depend on stock `main` compatibility:
   the agent networking operations required by CLH `tcfilter` mode.
 
 The firmware is built with `--features=main,tdx`. **`lazy-accept` is deliberately
-not enabled.** QEMU prefault-memory is enabled by default for TDX guests, pre-mapping
-unaccepted guest RAM before vCPU start. This is separate from firmware lazy-accept
-and shortens eager guest memory acceptance. No prebuilt firmware or VMM binary is
-committed to this repo.
+not enabled.** The TD-shim QEMU patch explicitly disables both startup pre-fault
+and the TDX GPA-mapping pre-fault path, so private pages use KVM's normal
+page-fault flow. This is separate from firmware lazy-accept. No prebuilt firmware
+or VMM binary is committed to this repo.
 
 ## Prerequisites
 

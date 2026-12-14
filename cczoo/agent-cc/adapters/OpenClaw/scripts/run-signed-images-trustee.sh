@@ -23,7 +23,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 LAUNCHER="$SCRIPT_DIR/run-coco-tdx.sh"
 
 CONTAINER_ENGINE="${CONTAINER_ENGINE:-docker}"
-COCO_CONTAINER="${COCO_CONTAINER:-asterinas-coco-tdx}"
+COCO_CONTAINER="${COCO_CONTAINER:-coco-tdx}"
 KBS_CONTAINER="${KBS_CONTAINER:-openclaw-trustee-kbs}"
 KBS_IMAGE="${KBS_IMAGE:-ghcr.io/confidential-containers/staged-images/kbs:c96dbe6bcc3d7529fdb27afb19a54a6625b29634}"
 KBS_PORT="${KBS_PORT:-8080}"
@@ -36,18 +36,19 @@ IMAGE_TAG="${IMAGE_TAG:-latest}"
 GUEST_IMAGE="${OPENCLAW_IMAGE:-docker.io/${IMAGE_REPOSITORY}:${IMAGE_TAG}}"
 POLICY_RESOURCE="${POLICY_RESOURCE:-security-policy/openclaw}"
 PUBLIC_KEY_RESOURCE="${PUBLIC_KEY_RESOURCE:-sig-public-key/openclaw}"
-KATA_CONFIG="${KATA_CONFIG:-/opt/coco/config/configuration-qemu-tdx-linux.toml}"
-SIGNED_KATA_CONFIG="${SIGNED_KATA_CONFIG:-/opt/coco/config/configuration-qemu-tdx-linux-signed.toml}"
-SIGNED_RUNTIME_CLASS="${SIGNED_RUNTIME_CLASS:-kata-qemu-tdx-linux-signed}"
-CONTAINERD_SNIPPET="${CONTAINERD_SNIPPET:-/etc/containerd/conf.d/61-kata-qemu-tdx-linux-signed.toml}"
+KATA_CONFIG="${KATA_CONFIG:-/opt/coco/config/configuration.toml}"
+SIGNED_KATA_CONFIG="${SIGNED_KATA_CONFIG:-/opt/coco/config/configuration-signed.toml}"
+SIGNED_RUNTIME_CLASS="${SIGNED_RUNTIME_CLASS:-kata-selected-signed}"
+CONTAINERD_SNIPPET="${CONTAINERD_SNIPPET:-/etc/containerd/conf.d/51-kata-selected-signed.toml}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 info() { echo "INFO: $*"; }
 need_cmd() { command -v "$1" >/dev/null 2>&1 || fail "required command not found: $1"; }
 
-for command_name in "$CONTAINER_ENGINE" cosign skopeo jq curl openssl; do
+for command_name in "$CONTAINER_ENGINE" cosign skopeo jq curl openssl ss; do
   need_cmd "$command_name"
 done
+[[ "$KBS_PORT" =~ ^[1-9][0-9]*$ ]] || fail "KBS_PORT must be a positive integer"
 [[ "$POLICY_RESOURCE" == */* ]] || fail "POLICY_RESOURCE must be NAME/KEY"
 [[ "$PUBLIC_KEY_RESOURCE" == */* ]] || fail "PUBLIC_KEY_RESOURCE must be NAME/KEY"
 "$CONTAINER_ENGINE" ps --format '{{.Names}}' | grep -Fxq "$COCO_CONTAINER" ||
@@ -57,29 +58,25 @@ if [[ -z "$KBS_GUEST_HOST" ]]; then
   KBS_GUEST_HOST="$($CONTAINER_ENGINE inspect "$COCO_CONTAINER" --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' | head -1)"
 fi
 [[ -n "$KBS_GUEST_HOST" ]] || fail "could not determine the host address visible from the CoCo network"
+if ss -H -ltn "sport = :$KBS_PORT" | grep -q .; then
+  fail "KBS_PORT $KBS_PORT is already in use; choose another port with KBS_PORT"
+fi
 
 info "Installing the dedicated Kata guest-pull runtime $SIGNED_RUNTIME_CLASS."
 "$CONTAINER_ENGINE" exec "$COCO_CONTAINER" cp -f "$KATA_CONFIG" "$SIGNED_KATA_CONFIG"
-"$CONTAINER_ENGINE" exec "$COCO_CONTAINER" sed -i \
-  's/^experimental_force_guest_pull = true$/experimental_force_guest_pull = false/' "$KATA_CONFIG"
-"$CONTAINER_ENGINE" exec "$COCO_CONTAINER" sed -i \
-  's/^experimental_force_guest_pull = false$/experimental_force_guest_pull = true/' "$SIGNED_KATA_CONFIG"
-"$CONTAINER_ENGINE" exec "$COCO_CONTAINER" grep -q '^experimental_force_guest_pull = true$' "$SIGNED_KATA_CONFIG" ||
-  fail "could not enable experimental_force_guest_pull in $SIGNED_KATA_CONFIG"
+"$CONTAINER_ENGINE" exec "$COCO_CONTAINER" grep -Eq '^experimental = \["force_guest_pull"\]$' "$SIGNED_KATA_CONFIG" ||
+  fail "force_guest_pull is not enabled in $SIGNED_KATA_CONFIG"
 
 "$CONTAINER_ENGINE" exec -i "$COCO_CONTAINER" sh -c "cat > '$CONTAINERD_SNIPPET'" <<EOF
-[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.${SIGNED_RUNTIME_CLASS}]
-runtime_type = "io.containerd.kata-qemu-tdx.v2"
-runtime_path = "/opt/coco/prebuilt/asterinas-coco/containerd-shim-kata-v2"
+version = 2
+
+[plugins."io.containerd.grpc.v1.cri".containerd.runtimes.${SIGNED_RUNTIME_CLASS}]
+runtime_type = "io.containerd.kata.v2"
 pod_annotations = ["io.katacontainers.*"]
 privileged_without_host_devices = true
-snapshotter = "native"
 
-[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.${SIGNED_RUNTIME_CLASS}.options]
+[plugins."io.containerd.grpc.v1.cri".containerd.runtimes.${SIGNED_RUNTIME_CLASS}.options]
 ConfigPath = "${SIGNED_KATA_CONFIG}"
-
-[plugins."io.containerd.cri.v1.images".runtime_platforms.${SIGNED_RUNTIME_CLASS}]
-snapshotter = "native"
 EOF
 
 "$CONTAINER_ENGINE" exec \
@@ -211,10 +208,15 @@ done
 
 kbs_url="http://${KBS_GUEST_HOST}:${KBS_PORT}"
 image_policy="kbs:///default/${POLICY_RESOURCE}"
+base_kernel_params="$("$CONTAINER_ENGINE" exec "$COCO_CONTAINER" \
+  sed -nE 's/^[[:space:]]*kernel_params[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' \
+  "$SIGNED_KATA_CONFIG")"
+[[ -n "$base_kernel_params" ]] || fail "could not read kernel_params from $SIGNED_KATA_CONFIG"
 info "Deploying $GUEST_IMAGE with guest-side signature verification."
 "$CONTAINER_ENGINE" exec -i \
   -e KUBECONFIG=/etc/kubernetes/super-admin.conf \
   -e OPENCLAW_PROXY_URL="${OPENCLAW_PROXY_URL:-}" \
+  -e OPENCLAW_BASE_KERNEL_PARAMS="$base_kernel_params" \
   "$COCO_CONTAINER" bash -s -- \
   --image "$GUEST_IMAGE" \
   --runtime-class "$SIGNED_RUNTIME_CLASS" \

@@ -205,12 +205,11 @@ The TC API `POST /api/deploy-launch` endpoint launches Docker containers and
 does not use the Kubernetes Kata RuntimeClass. Retain the Kubernetes launcher
 for the deployment above.
 
-The existing signed-image helper targets the previous prebuilt image directory
-layout and is not compatible with `kata-selected` as written. Before using that
-helper with the selectable image, migrate its shim/config paths to `/opt/kata`
-and `/opt/coco/config/configuration.toml`, then register a separate signed-image
-RuntimeClass with guest-pull enabled. Do not treat a Ready Pod without Trustee
-attestation evidence as proof that image-policy enforcement ran.
+The OpenClaw signed-image helper derives a guest-pull RuntimeClass from the
+selectable image at `/opt/coco/config/configuration.toml` and verifies that
+Trustee received guest evidence or a resource request. It is not a substitute
+for the Quote and complete attestation release gates. A Ready Pod alone proves
+workload startup, not attestation or image-policy enforcement.
 
 ### 3. Deploy the NanoBot example
 

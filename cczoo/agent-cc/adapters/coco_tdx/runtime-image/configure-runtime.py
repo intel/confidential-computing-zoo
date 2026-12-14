@@ -60,6 +60,28 @@ def quoted(value: Path | str) -> str:
     return f'"{text}"'
 
 
+def tune_kernel_params(params: str) -> str:
+    required = (
+        "console=ttyS0",
+        "cgroup_no_v1=all",
+        "systemd.unified_cgroup_hierarchy=1",
+    )
+    required_keys = {token.partition("=")[0] for token in required}
+    tokens = [
+        token
+        for token in params.split()
+        if token.partition("=")[0] not in required_keys
+    ]
+    return " ".join(dict.fromkeys((*tokens, *required)))
+
+
+def extract_kernel_params(text: str) -> str:
+    match = re.search(r'^\s*kernel_params\s*=\s*"([^"]*)"', text, re.MULTILINE)
+    if not match:
+        raise SystemExit("kernel_params assignment not found")
+    return match.group(1)
+
+
 def main() -> None:
     if VMM not in {"qemu", "clh"}:
         raise SystemExit(f"unsupported VMM: {VMM}")
@@ -108,7 +130,11 @@ def main() -> None:
         text = replace_one(text, "kernel", quoted(kernel))
         text = replace_one(text, "image", quoted(""))
         text = enable_one(text, "initrd", quoted(initrd))
-        text = replace_one(text, "kernel_params", quoted("console=ttyS0 cgroup_no_v1=all systemd.unified_cgroup_hierarchy=1"))
+        text = replace_one(
+            text,
+            "kernel_params",
+            quoted(tune_kernel_params(extract_kernel_params(text))),
+        )
 
     COCO_CONFIG.parent.mkdir(parents=True, exist_ok=True)
     COCO_CONFIG.write_text(text, encoding="utf-8")

@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 config.log
 config-temp/
+VALIDATION_STATUS.md
 .env
 .env.*
 *.env.local
