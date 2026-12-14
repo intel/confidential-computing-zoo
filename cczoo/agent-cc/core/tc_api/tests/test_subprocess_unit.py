@@ -110,7 +110,7 @@ def test_generate_sbom_missing_syft(docker_service):
     tlog = DummyTlog()
 
     with patch("tc_api.services.build.subprocess.run", side_effect=FileNotFoundError):
-        sbom_path = docker_service.generate_sbom("alice-bld-1238:latest", "bld-1238", tlog, "rec-1")
+        sbom_path = docker_service.generate_sbom("alice-bld-1238:latest", "bld-1238", tlog, "rec-1", "")
 
     assert sbom_path is None
 
@@ -122,7 +122,7 @@ def test_generate_sbom_timeout(docker_service):
         "tc_api.services.build.subprocess.run",
         side_effect=subprocess.TimeoutExpired(cmd="syft", timeout=300),
     ):
-        sbom_path = docker_service.generate_sbom("alice-bld-1239:latest", "bld-1239", tlog, "rec-1")
+        sbom_path = docker_service.generate_sbom("alice-bld-1239:latest", "bld-1239", tlog, "rec-1", "")
 
     assert sbom_path is None
 
@@ -295,7 +295,7 @@ def test_encrypt_image_prefers_docker_daemon_transport(docker_service, tmp_path)
 
     with patch.dict(os.environ, {"DOCKER_API_VERSION": "1.24"}, clear=False):
         with patch("tc_api.services.build.subprocess.run", side_effect=results) as run_mock:
-            encrypted = docker_service.encrypt_image("tc-api-build-bld-1:latest", "bld-1", str(public_key), tlog, "rec-1")
+            encrypted = docker_service.encrypt_image("tc-api-build-bld-1:latest", "bld-1", str(public_key), tlog, "rec-1", "")
 
     assert encrypted == f"oci:{tmp_path / 'builds' / 'bld-1' / 'tc-api-build-bld-1'}"
     validate_cmd = run_mock.call_args_list[0].args[0]
@@ -321,7 +321,7 @@ def test_encrypt_image_falls_back_to_docker_archive_on_transport_error(docker_se
 
     with patch.dict(os.environ, {"DOCKER_API_VERSION": "1.24"}, clear=False):
         with patch("tc_api.services.build.subprocess.run", side_effect=results) as run_mock:
-            encrypted = docker_service.encrypt_image("tc-api-build-bld-2:latest", "bld-2", str(public_key), tlog, "rec-2")
+            encrypted = docker_service.encrypt_image("tc-api-build-bld-2:latest", "bld-2", str(public_key), tlog, "rec-2", "")
 
     assert encrypted == f"oci:{tmp_path / 'builds' / 'bld-2' / 'tc-api-build-bld-2'}"
     validate_cmd = run_mock.call_args_list[0].args[0]
@@ -344,7 +344,7 @@ def test_encrypt_image_logs_invalid_public_key_before_skopeo(docker_service, tmp
 
     with patch("tc_api.services.build.subprocess.run", return_value=validation_failure) as run_mock:
         with caplog.at_level("ERROR"):
-            encrypted = docker_service.encrypt_image("alice-bld-3:latest", "bld-3", str(public_key), tlog, "rec-3")
+            encrypted = docker_service.encrypt_image("alice-bld-3:latest", "bld-3", str(public_key), tlog, "rec-3", "")
 
     assert encrypted is None
     assert run_mock.call_count == 1
@@ -413,7 +413,7 @@ def test_get_pubkey_from_kbs_derives_public_key_from_key_pem(docker_service, tmp
         raise AssertionError(f"Unexpected command: {cmd}")
 
     with patch("tc_api.services.base.subprocess.run", side_effect=fake_run):
-        attestation_result, key_dict = docker_service.get_pubKey_from_KBS(tlog, "rec-kbs")
+        attestation_result, key_dict = docker_service.get_pubKey_from_KBS("", tlog, "rec-kbs")
 
     assert attestation_result == "trusted"
     assert key_dict["opensslKey"].endswith("_kbs_keys/rec-kbs/openssl.key")
