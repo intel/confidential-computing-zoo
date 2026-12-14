@@ -28,7 +28,7 @@ GUEST_BIOS="${TDSHIM_BIOS:-/work/final-linux.bin}"
 GUEST_KERNEL="${TDSHIM_KERNEL:-/work/linux-coco-tdx/vmlinuz-6.16.0-vsock-net-tdxguest-builtin}"
 GUEST_INITRD="${TDSHIM_INITRD:-/work/kata-containers-initrd.img}"
 GUEST_SERIAL="${TDSHIM_SERIAL:-/work/tdshim-measure-serial.log}"
-HOST_SERIAL="${TDSHIM_HOST_SERIAL:-/home/siyuan/tdshim-work/tdshim-measure-serial.log}"
+HOST_SERIAL="${TDSHIM_HOST_SERIAL:-${HOME:-/tmp}/tdshim-work/tdshim-measure-serial.log}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 

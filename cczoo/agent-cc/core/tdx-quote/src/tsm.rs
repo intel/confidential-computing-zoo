@@ -33,6 +33,7 @@ fn validate_quote_bytes(quote: Vec<u8>) -> Result<Vec<u8>, QuoteError> {
 pub struct TsmQuoteGenerator {
     report_data_path: PathBuf,
     quote_path: PathBuf,
+    #[allow(dead_code)]
     report_root_path: PathBuf,
 }
 

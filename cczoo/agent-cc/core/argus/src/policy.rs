@@ -16,7 +16,6 @@
 //!
 //! Evaluates normalized verifier output against caller policy.
 
-use crate::errors::{ArgusError, Result};
 use crate::types::*;
 use anyhow::Context;
 use async_trait::async_trait;
@@ -94,7 +93,7 @@ impl crate::engine::PolicyEvaluatorTrait for PolicyEvaluator {
         &self,
         target: &TargetService,
         claims: &VerifiedClaims,
-        context: &GuardContext,
+        _context: &GuardContext,
     ) -> GuardDecision {
         tracing::debug!(
             target: "argus::policy",

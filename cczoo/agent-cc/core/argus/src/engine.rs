@@ -18,7 +18,6 @@
 
 use crate::errors::{ArgusError, Result};
 use crate::types::*;
-use anyhow::{anyhow, Context};
 use async_trait::async_trait;
 use reqwest::Client;
 use std::collections::BTreeMap;

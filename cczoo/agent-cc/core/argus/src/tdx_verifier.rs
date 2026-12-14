@@ -33,10 +33,8 @@ use crate::errors::{ArgusError, Result};
 use crate::types::*;
 use crate::engine::RaVerifier;
 use crate::crypto_verifier::SignatureVerifier;
-use anyhow::{anyhow, Context};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha384};
 
 /// TDX Quote Verifier performing basic TDX quote validation
 ///

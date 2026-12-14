@@ -53,8 +53,7 @@
 //! chain-of-trust verification \u2014 see that function's doc comment.
 
 use crate::errors::{ArgusError, Result};
-use sha2::{Digest, Sha384};
-use pem::{parse as pem_parse, encode as pem_encode, Pem};
+use pem::{parse as pem_parse, Pem};
 
 /// ECDSA P-384 signature verifier for TDX quotes
 pub struct SignatureVerifier {
@@ -207,7 +206,6 @@ impl SignatureVerifier {
         public_key: &[u8],
     ) -> Result<()> {
         use p384::ecdsa::{Signature, VerifyingKey, signature::hazmat::PrehashVerifier};
-        use p384::elliptic_curve::sec1::FromEncodedPoint;
 
         // Parse the signature (r || s concatenation, 64 bytes)
         if signature.len() != 64 {
@@ -399,6 +397,7 @@ impl SignatureVerifier {
     /// 3. Intel Root CA - self-signed root of trust
     ///
     /// This method validates all three levels of the chain.
+    #[allow(dead_code)]
     pub fn verify_akc_chain(&self, quote_bytes: &[u8]) -> Result<()> {
         // Step 1: Extract the quote identity certificate
         let pem_cert = self.extract_pem_certificate(quote_bytes)?;
@@ -430,6 +429,7 @@ impl SignatureVerifier {
     }
 
     /// Verify TD Quote identity certificate extensions
+    #[allow(dead_code)]
     fn verify_td_quote_identity_extensions(&self, pem_cert: &Pem) -> Result<()> {
         use x509_parser::prelude::*;
 
@@ -559,7 +559,7 @@ mod tests {
         quote[3] = 0x00;
         
         // Add a basic PEM marker at the end
-        let pem_start = 16 + 1024 + 64;
+        let _pem_start = 16 + 1024 + 64;
         quote.extend_from_slice(b"-----BEGIN CERTIFICATE-----\n");
         quote.extend_from_slice(&[0x30, 0x82, 0x01, 0x5D]); // Mock DER header
         quote.extend_from_slice(&[0x02, 0x01, 0x01]); // version
@@ -583,7 +583,7 @@ mod tests {
         quote[3] = 0x00;
         
         // Add PEM placeholder
-        let pem_start = 16 + 1024 + 64;
+        let _pem_start = 16 + 1024 + 64;
         quote.extend_from_slice(b"-----BEGIN CERTIFICATE-----\n");
         quote.extend_from_slice(&[0x30, 0x82, 0x01, 0x5D]);
         quote.extend_from_slice(&[0x02, 0x01, 0x01]);

@@ -506,7 +506,6 @@ pub fn decode_report_data(hex_str: &str) -> Result<Vec<u8>, hex::FromHexError> {
 
 /// Generate a fresh caller challenge nonce.
 pub fn generate_nonce() -> String {
-    use std::io::Read;
     let mut bytes = [0u8; 32];
     // Use getrandom for cryptographic random bytes
     getrandom::getrandom(&mut bytes).ok();

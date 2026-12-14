@@ -1,0 +1,75 @@
+name: Agent-CC CI
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'cczoo/agent-cc/**'
+      - '.github/workflows/agent-cc-ci.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'cczoo/agent-cc/**'
+      - '.github/workflows/agent-cc-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  rust-tests:
+    name: Rust Core Tests (argus & tdx-quote)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Test tdx-quote
+        working-directory: cczoo/agent-cc/core/tdx-quote
+        run: cargo test --locked
+
+      - name: Test argus
+        working-directory: cczoo/agent-cc/core/argus
+        run: cargo test --locked
+
+  python-tests:
+    name: Python Core Tests (tc-api & tlog)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        working-directory: cczoo/agent-cc/core
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tc_api/requirements.txt pytest==7.4.3 pytest-asyncio==0.21.1 pytest-mock==3.12.0
+          pip install --no-deps -e ./tlog -e ./tc_api
+
+      - name: Run tc-api unit tests
+        working-directory: cczoo/agent-cc/core/tc_api
+        env:
+          TRUCON_AUTH_DISABLED: "true"
+          COMMIT_QUEUE_DB: ${{ runner.temp }}/tc_api_queue/queue.db
+        run: |
+          python -c "import os; from tc_api.trucon.database import init_db; init_db(os.environ['COMMIT_QUEUE_DB'])"
+          pytest -q
+
+  go-tests:
+    name: Go Core Build & Tests (spire/workload)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Build and test spire/workload
+        working-directory: cczoo/agent-cc/core/spire/workload
+        run: |
+          go build ./...
+          go test ./...

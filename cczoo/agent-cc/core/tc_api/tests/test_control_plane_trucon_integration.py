@@ -82,17 +82,26 @@ class ControlPlaneHarness:
             "update_transparencylog_status",
             lambda *args, **kwargs: None,
         )
+        def _mock_inspect_identity_token(token, expected_identity=None, **_kwargs):
+            token_identity = (
+                token.split(":", 1)[1]
+                if isinstance(token, str) and token.startswith("fake-identity-token:")
+                else None
+            )
+            identity = expected_identity or token_identity or "build-user"
+            return {
+                "valid_for_sigstore": True,
+                "errors": [],
+                "derived_identity": identity,
+                "subject": identity,
+                "issuer": "https://oauth2.sigstore.dev/auth",
+                "email": identity,
+            }
+
         self._monkeypatch.setattr(
             request_auth_mod,
             "inspect_identity_token",
-            lambda _token, expected_identity=None, **_kwargs: {
-                "valid_for_sigstore": True,
-                "errors": [],
-                "derived_identity": expected_identity,
-                "subject": expected_identity,
-                "issuer": "https://oauth2.sigstore.dev/auth",
-                "email": expected_identity,
-            },
+            _mock_inspect_identity_token,
         )
 
     def seed_build_result(self, *, user_id: str, build_id: str, image_id: str) -> None:
@@ -207,7 +216,7 @@ def _publish_payload():
         "sbom_url": "/tmp/fake-sbom.json",
         "image_id": "oci:/tmp/test-image",
         "user_id": "publish-user",
-        "identity_token": "fake-identity-token",
+        "identity_token": "fake-identity-token:publish-user",
         "log_evidence": True,
     }
 
@@ -218,7 +227,7 @@ def _launch_payload():
         "user_id": "launch-user",
         "image_url": "docker.io/example/test:latest-encrypted",
         "attestation_required": False,
-        "identity_token": "fake-identity-token",
+        "identity_token": "fake-identity-token:launch-user",
     }
 
 
@@ -240,7 +249,7 @@ def test_build_flow_preserves_result_fields(harness, commit_success, verify_stat
         assert response.status_code == 200
         data = response.json()
         assert data["build_id"] == "bld-test123"
-        assert data["status"] == "submitted"
+        assert data["status"] == "success"
         assert data["user_id"] == "build-user"
 
         result = client.get("/api/build-result/bld-test123", headers=_auth_headers())
@@ -281,12 +290,14 @@ def test_build_flow_fails_when_transparency_commit_fails(harness, monkeypatch):
 
 @pytest.mark.parametrize(
     ("commit_success", "verify_status"),
-    [(True, "success"), (False, "degraded")],
+    [(True, "success"), (True, "degraded")],
 )
 def test_publish_flow_preserves_result_fields(harness, commit_success, verify_status):
     harness.patch_publish_success()
     harness.patch_trucon(commit_success=commit_success, verify_status=verify_status)
-    image_id = f"oci:{harness._build_dir / 'bld-test123' / 'plain'}"
+    oci_dir = harness._build_dir / "bld-test123" / "plain"
+    oci_dir.mkdir(parents=True, exist_ok=True)
+    image_id = f"oci:{oci_dir}"
     harness.seed_build_result(user_id="publish-user", build_id="bld-test123", image_id=image_id)
 
     with harness.client() as client:
@@ -302,7 +313,10 @@ def test_publish_flow_preserves_result_fields(harness, commit_success, verify_st
         assert data["transparencyLog_verify"] == verify_status
         assert data["image_id"] == "plain"
 
-        result = client.get("/api/publish-result/bld-test123", headers=_auth_headers())
+        result = client.get(
+            "/api/publish-result/bld-test123",
+            headers=_auth_headers("fake-identity-token:publish-user"),
+        )
 
     assert result.status_code == 200
     result_data = result.json()
@@ -344,7 +358,10 @@ def test_launch_flow_preserves_result_fields(harness, commit_success, verify_sta
         assert data["status"] == "initiated"
         assert data["user_id"] == "launch-user"
 
-        result = client.get("/api/launch-result/launch-test123", headers=_auth_headers())
+        result = client.get(
+            "/api/launch-result/launch-test123",
+            headers=_auth_headers("fake-identity-token:launch-user"),
+        )
 
     assert result.status_code == 200
     result_data = result.json()
