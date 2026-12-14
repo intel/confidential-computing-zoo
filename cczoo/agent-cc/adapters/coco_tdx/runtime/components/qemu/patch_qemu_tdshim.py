@@ -30,7 +30,10 @@ PATCH_MARKER = ROOT / ".tdshim-patched"
 TDX_SOURCE = ROOT / "target/i386/kvm/tdx.c"
 
 if PATCH_MARKER.exists() or (
-    TDX_SOURCE.exists() and "static void *tdx_extra_ptr;" in TDX_SOURCE.read_text()
+    TDX_SOURCE.exists()
+    and "static void *tdx_extra_ptr;" in TDX_SOURCE.read_text()
+    and "tdx_prefault_memory_enabled" in TDX_SOURCE.read_text()
+    and "TDX_GUEST(obj)->prefault_memory = false;" in TDX_SOURCE.read_text()
 ):
     print("QEMU TD-shim patch already applied")
     sys.exit(0)
@@ -38,10 +41,10 @@ if PATCH_MARKER.exists() or (
 
 def replace(path: Path, old: str, new: str) -> None:
     text = path.read_text()
+    if new in text:
+        print(f"already patched: {path}")
+        return
     if old not in text:
-        if new.splitlines()[0] in text:
-            print(f"already patched: {path}")
-            return
         raise SystemExit(f"pattern not found in {path}:\n{old[:180]}")
     path.write_text(text.replace(old, new, 1))
     print(f"patched {path}")
@@ -128,7 +131,59 @@ replace(
     "static void tdx_guest_init(Object *obj)\n{\n",
     """static void tdx_guest_init(Object *obj)
 {
-    TDX_GUEST(obj)->prefault_memory = true;
+    TDX_GUEST(obj)->prefault_memory = false;
+""",
+)
+
+replace(
+    ROOT / "target/i386/kvm/tdx.h",
+    """#ifdef CONFIG_TDX
+bool is_tdx_vm(void);
+#else
+#define is_tdx_vm() 0
+#endif /* CONFIG_TDX */
+""",
+    """#ifdef CONFIG_TDX
+bool is_tdx_vm(void);
+bool tdx_prefault_memory_enabled(void);
+#else
+#define is_tdx_vm() 0
+#define tdx_prefault_memory_enabled() false
+#endif /* CONFIG_TDX */
+""",
+)
+
+replace(
+    ROOT / "target/i386/kvm/tdx.c",
+    """bool is_tdx_vm(void)
+{
+    return !!tdx_guest;
+}
+""",
+    """bool is_tdx_vm(void)
+{
+    return !!tdx_guest;
+}
+
+bool tdx_prefault_memory_enabled(void)
+{
+    return is_tdx_vm() && tdx_guest->prefault_memory;
+}
+""",
+)
+
+replace(
+    ROOT / "target/i386/kvm/kvm.c",
+    """    ret = kvm_convert_memory(gpa, size, attributes & KVM_MAP_GPA_RANGE_ENCRYPTED);
+    if (ret || !kvm_pre_fault_memory_supported) {
+        return ret;
+    }
+""",
+    """    ret = kvm_convert_memory(gpa, size, attributes & KVM_MAP_GPA_RANGE_ENCRYPTED);
+    if (ret || !kvm_pre_fault_memory_supported ||
+        (is_tdx_vm() && !tdx_prefault_memory_enabled())) {
+        return ret;
+    }
 """,
 )
 
@@ -189,9 +244,10 @@ static void tdx_prepare_initrd(void)
                      err->message);
         exit(1);
     }
-    gpa = QEMU_ALIGN_UP(payload->address + payload->size, 0x200000);
     map_size = QEMU_ALIGN_UP(len, 4096);
-    if (tdx_accept_ram_range(gpa, map_size)) {
+    gpa = QEMU_ALIGN_DOWN(ms->ram_size / 2, 0x200000);
+    if (map_size > ms->ram_size - gpa ||
+        tdx_accept_ram_range(gpa, map_size)) {
         error_report("Failed to accept initrd GPA 0x%" PRIx64 " size 0x%" PRIx64,
                      gpa, map_size);
         exit(1);
