@@ -48,9 +48,9 @@ RUN apt-get update \
         zstd \
     && rm -rf /var/lib/apt/lists/*
 
-RUN kata_version_override="${KATA_VERSION}" \
-    && kata_arch_override="${KATA_ARCH}" \
-    && kata_sha_override="${KATA_PACKAGE_SHA256}" \
+RUN kata_version_override="${KATA_VERSION-}" \
+    && kata_arch_override="${KATA_ARCH-}" \
+    && kata_sha_override="${KATA_PACKAGE_SHA256-}" \
     && source /src/versions.env \
     && KATA_VERSION="${kata_version_override:-${KATA_VERSION}}" \
     && KATA_ARCH="${kata_arch_override:-${KATA_PACKAGE_ARCH}}" \
@@ -77,7 +77,7 @@ ARG RUSTUP_INIT_SHA256
 RUN case "${VMM}" in qemu|clh) ;; *) echo "unsupported VMM: ${VMM}" >&2; exit 2;; esac \
     && case "${BOOT_MODE}" in tdvm|td-shim) ;; *) echo "unsupported BOOT_MODE: ${BOOT_MODE}" >&2; exit 2;; esac
 
-COPY cczoo/agent-cc/adapters/coco_tdx/runtime-image/build-selected.sh /usr/local/bin/build-selected
+COPY --chmod=0755 cczoo/agent-cc/adapters/coco_tdx/runtime-image/build-selected.sh /usr/local/bin/build-selected
 COPY cczoo/agent-cc/adapters/coco_tdx/runtime/versions.env /src/versions.env
 COPY cczoo/agent-cc/adapters/coco_tdx/runtime/components/td-shim/patches/0001-coco-linux-direct-boot.patch /src/patches/td-shim.patch
 COPY cczoo/agent-cc/adapters/coco_tdx/runtime/components/qemu/patch_qemu_tdshim.py /src/patch_qemu_tdshim.py
@@ -112,10 +112,10 @@ RUN apt-get update \
     && PATH="/root/.cargo/bin:${PATH}" \
        VMM="${VMM}" \
        BOOT_MODE="${BOOT_MODE}" \
-       TD_SHIM_COMMIT="${TD_SHIM_COMMIT}" \
-       QEMU_COMMIT="${QEMU_COMMIT}" \
-       CLH_COMMIT="${CLH_COMMIT}" \
-       TD_SHIM_TOOLCHAIN="${TD_SHIM_TOOLCHAIN}" \
+       TD_SHIM_COMMIT="${TD_SHIM_COMMIT-}" \
+       QEMU_COMMIT="${QEMU_COMMIT-}" \
+       CLH_COMMIT="${CLH_COMMIT-}" \
+       TD_SHIM_TOOLCHAIN="${TD_SHIM_TOOLCHAIN-}" \
        /usr/local/bin/build-selected
 
 FROM ubuntu:24.04 AS runtime
@@ -173,11 +173,11 @@ COPY cczoo/agent-cc/adapters/coco_tdx/runtime/versions.env /src/versions.env
 COPY cczoo/agent-cc/adapters/coco_tdx/runtime-image/configure-runtime.py /usr/local/bin/configure-runtime
 COPY cczoo/agent-cc/adapters/coco_tdx/runtime-image/containerd-selected.toml /etc/containerd/conf.d/50-selected-runtime.toml
 
-RUN kata_version_override="${KATA_VERSION}" \
+RUN kata_version_override="${KATA_VERSION-}" \
     && source /src/versions.env \
     && KATA_VERSION="${kata_version_override:-${KATA_VERSION}}" \
     && VMM="${VMM}" BOOT_MODE="${BOOT_MODE}" python3 /usr/local/bin/configure-runtime \
-    && chmod 0755 /opt/kata/bin/containerd-shim-kata-v2 \
+    && install -m 0755 /opt/kata/runtime-rs/bin/containerd-shim-kata-v2 /opt/kata/bin/containerd-shim-kata-v2 \
     && install -d /var/lib/containerd /var/lib/containerd/tmpmounts /run/containerd /opt/coco/metadata \
     && containerd config default > /etc/containerd/config.toml \
     && sed -i '1i imports = ["/etc/containerd/conf.d/*.toml"]' /etc/containerd/config.toml \

@@ -45,6 +45,16 @@ def replace_one(text: str, key: str, value: str) -> str:
     return updated
 
 
+def enable_one(text: str, key: str, value: str) -> str:
+    pattern = re.compile(rf"^(?P<indent>\s*)#\s*{re.escape(key)}\s*=.*$", re.MULTILINE)
+    updated, count = pattern.subn(
+        lambda match: f"{match.group('indent')}{key} = {value}", text, count=1
+    )
+    if count != 1:
+        raise SystemExit(f"expected exactly one commented {key!r} assignment")
+    return updated
+
+
 def quoted(value: Path | str) -> str:
     text = str(value).replace("\\", "\\\\").replace('"', '\\"')
     return f'"{text}"'
@@ -56,17 +66,17 @@ def main() -> None:
     if BOOT_MODE not in {"tdvm", "td-shim"}:
         raise SystemExit(f"unsupported BOOT_MODE: {BOOT_MODE}")
 
+    runtime_rs_defaults = DEFAULTS / "runtime-rs"
     if VMM == "clh":
         config_candidates = [
-            DEFAULTS / "configuration-clh-tdx.toml",
-            DEFAULTS / "configuration-clh.toml",
-            DEFAULTS / "configuration-qemu-tdx.toml",
-            DEFAULTS / "configuration-qemu.toml",
+            runtime_rs_defaults / "configuration-clh-runtime-rs.toml",
+            runtime_rs_defaults / "configuration-qemu-tdx-runtime-rs.toml",
+            runtime_rs_defaults / "configuration-qemu-runtime-rs.toml",
         ]
     else:
         config_candidates = [
-            DEFAULTS / "configuration-qemu-tdx.toml",
-            DEFAULTS / "configuration-qemu.toml",
+            runtime_rs_defaults / "configuration-qemu-tdx-runtime-rs.toml",
+            runtime_rs_defaults / "configuration-qemu-runtime-rs.toml",
         ]
     base_config = first_existing(config_candidates, f"base {VMM} TDX configuration")
     text = base_config.read_text(encoding="utf-8")
@@ -78,6 +88,7 @@ def main() -> None:
         raise SystemExit(f"selected VMM binary not found: {vmm_path}")
 
     text = replace_one(text, "path", quoted(vmm_path))
+    text = replace_one(text, "experimental", '["force_guest_pull"]')
     if VMM == "clh":
         if "[hypervisor.qemu]" in text:
             text = text.replace("[hypervisor.qemu]", "[hypervisor.clh]", 1)
@@ -87,10 +98,17 @@ def main() -> None:
 
     if BOOT_MODE == "td-shim":
         firmware = KATA_ROOT / "share" / "td-shim" / "td-shim.bin"
-        if not firmware.is_file():
-            raise SystemExit(f"selected firmware not found: {firmware}")
+        kernel = KATA_ROOT / "share" / "kata-containers" / "vmlinuz.container"
+        initrd = KATA_ROOT / "share" / "kata-containers" / "kata-containers-initrd-confidential.img"
+        required_assets = [firmware, kernel, initrd]
+        missing_assets = [str(path) for path in required_assets if not path.is_file()]
+        if missing_assets:
+            raise SystemExit(f"selected TD-shim assets not found: {', '.join(missing_assets)}")
         text = replace_one(text, "firmware", quoted(firmware))
-        text = replace_one(text, "use_legacy_serial", "false")
+        text = replace_one(text, "kernel", quoted(kernel))
+        text = replace_one(text, "image", quoted(""))
+        text = enable_one(text, "initrd", quoted(initrd))
+        text = replace_one(text, "kernel_params", quoted("console=ttyS0 cgroup_no_v1=all systemd.unified_cgroup_hierarchy=1"))
 
     COCO_CONFIG.parent.mkdir(parents=True, exist_ok=True)
     COCO_CONFIG.write_text(text, encoding="utf-8")
