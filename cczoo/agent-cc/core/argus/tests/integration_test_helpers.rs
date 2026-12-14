@@ -170,6 +170,8 @@ async fn evidence_post_handler(
                     .map(|t| t.service_name.clone())
                     .unwrap_or_else(|| "unknown".to_string()),
                 service_id: Some("test-service-id".to_string()),
+                launch_id: None,
+                transparency_log_id: None,
                 instance_id: "test-instance".to_string(),
                 instance_scope: "pod".to_string(),
                 image_digest: Some("sha256:test123".to_string()),

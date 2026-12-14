@@ -28,16 +28,16 @@
 //! # Usage
 //!
 //! ```rust
-//! use argus::{ArgusEngine, TargetService, GuardContext, engine::MockEvidenceFetcher, policy::AllowAllPolicyEvaluator};
+//! use argus::{ArgusEngine, TargetService, GuardContext, engine::MockEvidenceFetcher, policy::AllowAllPolicyEvaluator, verifier::MockRaAdapter};
 //! use std::sync::Arc;
 //!
 //! #[tokio::main]
 //! async fn main() -> anyhow::Result<()> {
-//!     // Create engine with mock evidence fetcher for testing
+//!     // Create engine with mock evidence and verification for testing
 //!     // In production, use ArgusEngine::new() with a real EvidenceFetcherHttp
 //!     let engine = ArgusEngine::with_components(
 //!         Arc::new(MockEvidenceFetcher::new()),
-//!         Arc::new(argus::RaAdapter::new()),
+//!         Arc::new(MockRaAdapter::default()),
 //!         Arc::new(AllowAllPolicyEvaluator::new()),
 //!     );
 //!     let target = TargetService::new("my-service", "https://my-service.local");
