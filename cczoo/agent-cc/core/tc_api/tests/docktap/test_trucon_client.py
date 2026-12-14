@@ -245,14 +245,17 @@ class TestBestEffortFailureHandling:
         assert result is False
         assert any("TruCon commit failed" in r.message for r in caplog.records)
 
-    def test_oidc_unavailable_returns_false(self, caplog):
+    def test_oidc_unavailable_returns_false(self, caplog, monkeypatch):
         """No reusable token → warning logged, returns False."""
+        monkeypatch.delenv("DOCKTAP_SIGSTORE_IDENTITY_TOKEN", raising=False)
+        monkeypatch.delenv("SIGSTORE_IDENTITY_TOKEN", raising=False)
         committer = TruConCommitter()
         rec = _make_record(
             operation={"type": "pull"},
             image={"name": "nginx", "tag": "latest"},
         )
-        with patch("tc_api.docktap.trucon_client.detect_credential", return_value=None):
+        with patch("tc_api.docktap.trucon_client.resolve_sigstore_identity_token", return_value=None), \
+             patch("tc_api.docktap.trucon_client.detect_credential", return_value=None):
             with caplog.at_level(logging.WARNING):
                 result = committer.submit_operation(rec, "pull")
 

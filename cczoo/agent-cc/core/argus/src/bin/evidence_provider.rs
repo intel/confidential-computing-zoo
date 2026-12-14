@@ -23,10 +23,8 @@ use argus::service::EvidenceEngine;
 use argus::tc_api_client::TcApiClient;
 use anyhow::Result;
 use axum::{
-    body::Body,
     extract::State,
-    http::{HeaderValue, Method, StatusCode},
-    response::Response,
+    http::{Method, StatusCode},
     routing::{get, post},
     Json, Router,
 };

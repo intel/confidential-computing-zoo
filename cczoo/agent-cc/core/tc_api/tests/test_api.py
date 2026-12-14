@@ -16,6 +16,9 @@ import requests
 import time
 import base64
 import os
+import pytest
+
+pytestmark = pytest.mark.integration
 
 BASE_URL = os.getenv("TC_API_BASE_URL", "http://localhost:8000")
 
@@ -178,7 +181,7 @@ def test_deploy_launch(image_id="test-bld-71b8057"):
     return None
 
 
-def test_launch_result(launch_id):
+def test_launch_result(launch_id="test-launch-id"):
     """Test launch result endpoint"""
     print(f"\nTesting launch result for {launch_id}...")
     

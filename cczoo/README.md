@@ -13,3 +13,6 @@ git submodule update --init --recursive
 # Documents
 CCZoo provides detailed documents to introduce the design and steps for each solution.
 Please refer to https://cczoo.readthedocs.io/.
+
+## Featured Solutions
+- [Agent-CC 1.5 (Agentic AI in Confidential Computing)](./agent-cc/README.md) ([中文版](./agent-cc/README_CN.md))

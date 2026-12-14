@@ -39,6 +39,7 @@ dependencies = {file = ["requirements.txt"]}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not integration'"
 markers = [
 	"integration: opt-in or broader workflow tests that may require external services",
 ]

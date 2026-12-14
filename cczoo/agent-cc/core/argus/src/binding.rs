@@ -161,6 +161,7 @@ impl ServiceRuntimeBinding for LocalServiceRuntimeBinding {
 pub struct MockServiceRuntimeBinding {
     service_name: String,
     service_id: Option<String>,
+    #[allow(dead_code)]
     instance_id: String,
 }
 

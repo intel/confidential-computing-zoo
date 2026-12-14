@@ -18,7 +18,6 @@
 //! server. It is used by the EvidenceEngine to fetch service information for
 //! generating binding claims during TDX attestation.
 
-use crate::types::*;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use reqwest::Client;

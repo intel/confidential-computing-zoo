@@ -190,6 +190,7 @@ class TestStartupGuard:
         with patch(f"{MOD}._AUTH_DISABLED", False), \
              patch(f"{MOD}._SERVICE_TOKEN", ""), \
              patch(f"{MOD}._TRUCON_UDS_PATH", "/tmp/test-trucon.sock"), \
+             patch(f"{MOD}._initialize_local_mr_adapter", return_value=None), \
              patch(f"{MOD}.TruConUnixSocketGateway.start"), \
              patch(f"{MOD}.TruConUnixSocketGateway.stop"):
             with TestClient(app):

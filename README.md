@@ -707,6 +707,57 @@ on HE
 		</tr>
 		<tr>
 			<td>
+				<a href="./cczoo/agent-cc/README.md"><strong>Agent-CC 1.5</strong></a> <br />
+(Agentic AI in Confidential Computing)
+			</td>
+			<td>
+				-
+			</td>
+			<td>
+				Yes <br />
+(1) TDVM <br />
+(2) CoCo/Kata
+			</td>
+			<td>
+				-
+			</td>
+			<td>
+				-
+			</td>
+			<td>
+				-
+			</td>
+			<td>
+				Yes <br />
+(TDX / SPIRE)
+			</td>
+			<td>
+				-
+			</td>
+			<td>
+				Yes <br />
+(KBS / Trustee)
+			</td>
+			<td>
+				-
+			</td>
+			<td>
+				Yes <br />
+(LUKS / Sigstore)
+			</td>
+			<td>
+				Yes <br />
+(mTLS)
+			</td>
+			<td>
+				-
+			</td>
+			<td>
+				<strong><span style="font-family:Arial;">Published (v1.5)</span></strong>
+			</td>
+		</tr>
+		<tr>
+			<td>
 				Confidential LLM Inference (RAG)&nbsp;<br />
 			</td>
 			<td>

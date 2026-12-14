@@ -178,8 +178,9 @@ df -h "$OPENCLAW_STATE_DIR"
 
 ## 5. 相关参考与扩展文档
 
-- [OpenClaw Adapter 指南](../adapters/OpenClaw/README_CN.md) - 容器沙箱与 TC-API 构建启动流
+- [OpenClaw 服务保护指南](../adapters/OpenClaw/openclaw_to_service_protection_CN.md) - 原生部署与可信服务接入
+- [OpenClaw 容器保护指南](../adapters/OpenClaw/openclaw_container_protection_CN.md) - 容器沙箱与 TC-API 构建启动流
 - [OpenClaw-CC TDVM 原生部署](../../openclaw-cc/README_CN.md) - TDX 原生深度部署与度量技能
-- [Ollama Adapter 指南](../adapters/Ollama/README_CN.md) - Ollama 脚本、离线模型导入及配置
-- [Hermes Agent Adapter 指南](../adapters/Hermes/README_CN.md) - 另一类主流 Agent 框架的 TDX 适配指引
+- [Ollama Adapter 指南](../adapters/Ollama/README.md) - Ollama 脚本、离线模型导入及配置
+- [Hermes Agent Adapter 指南](../adapters/Hermes/README.md) - 另一类主流 Agent 框架的 TDX 适配指引
 - [TC-API 架构与参考](../core/tc_api/README.md) - 可信构建至运行时的控制平面说明

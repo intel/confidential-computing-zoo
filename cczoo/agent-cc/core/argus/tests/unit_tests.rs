@@ -136,13 +136,13 @@ async fn test_mock_evidence_fetcher_generates_valid_evidence() {
 
 #[test]
 fn test_tdx_quote_verifier_creation() {
-    let verifier = TdxQuoteVerifier::new();
+    let _verifier = TdxQuoteVerifier::new();
     assert!(true); // Should not panic
 }
 
 #[test]
 fn test_tdx_quote_verifier_with_freshness() {
-    let verifier = TdxQuoteVerifier::with_freshness_window(600);
+    let _verifier = TdxQuoteVerifier::with_freshness_window(600);
     assert!(true); // Should not panic
 }
 

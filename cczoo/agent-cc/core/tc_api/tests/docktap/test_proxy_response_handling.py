@@ -357,10 +357,20 @@ def test_handle_client_returns_create_success_before_async_trucon_submission():
         def __init__(self):
             self.submit_called = False
             self.enqueued = []
+            self._mutations = {}
 
         def submit_operation(self, *args, **kwargs):
             self.submit_called = True
             return True
+
+        def begin_mutation(self, op_record, operation_type, *, workload_id=None, launch_id=None):
+            mutation_id = f"mut-{len(self._mutations) + 1}"
+            self._mutations[mutation_id] = (operation_type, workload_id, launch_id)
+            return mutation_id
+
+        def complete_mutation(self, mutation_id, op_record):
+            operation_type, workload_id, launch_id = self._mutations.pop(mutation_id)
+            self.enqueued.append((op_record, operation_type, workload_id, launch_id))
 
         def enqueue_operation(self, op_record, operation_type, *, workload_id=None, launch_id=None):
             self.enqueued.append((op_record, operation_type, workload_id, launch_id))
@@ -461,9 +471,19 @@ def test_create_does_not_grant_followup_start_without_delegation():
     class AsyncCommitter:
         def __init__(self):
             self.enqueued = []
+            self._mutations = {}
 
         def submit_operation(self, *args, **kwargs):
             return True
+
+        def begin_mutation(self, op_record, operation_type, *, workload_id=None, launch_id=None):
+            mutation_id = f"mut-{len(self._mutations) + 1}"
+            self._mutations[mutation_id] = (operation_type, workload_id, launch_id)
+            return mutation_id
+
+        def complete_mutation(self, mutation_id, op_record):
+            operation_type, workload_id, launch_id = self._mutations.pop(mutation_id)
+            self.enqueued.append((op_record, operation_type, workload_id, launch_id))
 
         def enqueue_operation(self, op_record, operation_type, *, workload_id=None, launch_id=None):
             self.enqueued.append((op_record, operation_type, workload_id, launch_id))
@@ -534,9 +554,19 @@ def test_rm_without_delegation_is_blocked_after_token_expires():
     class AsyncCommitter:
         def __init__(self):
             self.enqueued = []
+            self._mutations = {}
 
         def submit_operation(self, *args, **kwargs):
             return True
+
+        def begin_mutation(self, op_record, operation_type, *, workload_id=None, launch_id=None):
+            mutation_id = f"mut-{len(self._mutations) + 1}"
+            self._mutations[mutation_id] = (operation_type, workload_id, launch_id)
+            return mutation_id
+
+        def complete_mutation(self, mutation_id, op_record):
+            operation_type, workload_id, launch_id = self._mutations.pop(mutation_id)
+            self.enqueued.append((op_record, operation_type, workload_id, launch_id))
 
         def enqueue_operation(self, op_record, operation_type, *, workload_id=None, launch_id=None):
             self.enqueued.append((op_record, operation_type, workload_id, launch_id))

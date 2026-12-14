@@ -178,7 +178,8 @@ For enterprise multi-tenant deployments, the architecture evolves beyond single-
 
 ## 5. Related Guides & References
 
-- [OpenClaw Adapter Guide](../adapters/OpenClaw/README.md) - Container sandbox and TC-API integration
+- [OpenClaw Service Protection Guide](../adapters/OpenClaw/openclaw_to_service_protection.md) - Native & attested service integration
+- [OpenClaw Container Protection Guide](../adapters/OpenClaw/openclaw_container_protection.md) - Container sandbox and TC-API integration
 - [OpenClaw-CC Native TDVM Guide](../../openclaw-cc/README.md) - Deep dive into native TDX agent deployment and skills
 - [Ollama Adapter Guide](../adapters/Ollama/README.md) - Complete Ollama setup, offline import, and script usage
 - [Hermes Agent Adapter Guide](../adapters/Hermes/README.md) - Alternative agent framework integration
