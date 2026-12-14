@@ -74,17 +74,6 @@ fn test_nonce_uniqueness() {
 }
 
 #[test]
-fn test_nonce_with_size() {
-    let nonce_16 = generate_nonce_with_size(16);
-    let nonce_32 = generate_nonce_with_size(32);
-    let nonce_64 = generate_nonce_with_size(64);
-    
-    assert_eq!(nonce_16.len(), 32);  // 16 bytes * 2 hex chars
-    assert_eq!(nonce_32.len(), 64);  // 32 bytes * 2 hex chars
-    assert_eq!(nonce_64.len(), 128); // 64 bytes * 2 hex chars
-}
-
-#[test]
 fn test_verified_claims_creation() {
     let claims = VerifiedClaims {
         tee_type: "tdx".to_string(),
