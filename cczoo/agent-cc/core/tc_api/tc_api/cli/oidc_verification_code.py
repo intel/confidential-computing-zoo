@@ -18,9 +18,10 @@ import os
 import sys
 from typing import Optional
 
-from sigstore.oidc import IdentityToken, Issuer
+from sigstore.oidc import IdentityToken
 
 from tc_api.identity.sigstore_identity import cache_sigstore_identity_token
+from tc_api.identity.sigstore_oauth import get_sigstore_issuer
 
 
 DEFAULT_CLIENT_ID = os.environ.get("TC_API_SIGSTORE_OIDC_CLIENT_ID", "sigstore")
@@ -46,7 +47,7 @@ def acquire_sigstore_token_via_oob(
         file=stream,
     )
 
-    issuer = Issuer.production()
+    issuer = get_sigstore_issuer()
     token = issuer.identity_token(
         client_id=client_id,
         client_secret=client_secret,

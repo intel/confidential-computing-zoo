@@ -18,8 +18,8 @@ from tc_api.identity.sigstore_baseline import build_baseline_sigstore_bundle
 
 
 @patch("tc_api.identity.sigstore_baseline.IdentityToken")
-@patch("tc_api.identity.sigstore_baseline.SigningContext")
-def test_build_baseline_sigstore_bundle_contains_replay_fields(mock_signing_ctx, mock_identity_token):
+@patch("tc_api.identity.sigstore_baseline.build_signing_context")
+def test_build_baseline_sigstore_bundle_contains_replay_fields(mock_build_signing_ctx, mock_identity_token):
     captured_predicate = {}
 
     mock_bundle = MagicMock()
@@ -30,7 +30,7 @@ def test_build_baseline_sigstore_bundle_contains_replay_fields(mock_signing_ctx,
     mock_signer.__exit__ = MagicMock(return_value=False)
     mock_ctx = MagicMock()
     mock_ctx.signer.return_value = mock_signer
-    mock_signing_ctx.production.return_value = mock_ctx
+    mock_build_signing_ctx.return_value = mock_ctx
 
     class CapturingBuilder:
         def __init__(self):
@@ -73,9 +73,9 @@ def test_build_baseline_sigstore_bundle_contains_replay_fields(mock_signing_ctx,
 
 @patch("tc_api.identity.sigstore_baseline.clear_sigstore_identity_token_cache")
 @patch("tc_api.identity.sigstore_baseline.resolve_sigstore_identity_token_object")
-@patch("tc_api.identity.sigstore_baseline.SigningContext")
+@patch("tc_api.identity.sigstore_baseline.build_signing_context")
 def test_build_baseline_sigstore_bundle_refreshes_token_after_signing_failure(
-    mock_signing_ctx,
+    mock_build_signing_ctx,
     mock_resolve_token,
     mock_clear_cache,
 ):
@@ -89,7 +89,7 @@ def test_build_baseline_sigstore_bundle_refreshes_token_after_signing_failure(
     mock_signer.__exit__ = MagicMock(return_value=False)
     mock_ctx = MagicMock()
     mock_ctx.signer.side_effect = [RuntimeError("fulcio rejected cached token"), mock_signer]
-    mock_signing_ctx.production.return_value = mock_ctx
+    mock_build_signing_ctx.return_value = mock_ctx
 
     bundle_json, _, _ = build_baseline_sigstore_bundle(
         chain_id="default",

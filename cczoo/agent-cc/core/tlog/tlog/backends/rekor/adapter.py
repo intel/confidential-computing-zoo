@@ -30,10 +30,15 @@ from sigstore._internal.merkle import verify_merkle_inclusion
 from sigstore._internal.rekor.checkpoint import verify_checkpoint
 from sigstore._internal.trust import Keyring
 from sigstore.errors import VerificationError
-from sigstore.models import LogEntry
+try:
+    from sigstore.models import TransparencyLogEntry as LogEntry
+    from sigstore_models.common.v1 import PublicKey as SigstorePublicKey
+    from sigstore_models.common.v1 import PublicKeyDetails
+except ImportError:
+    from sigstore.models import LogEntry
+    from sigstore_protobuf_specs.dev.sigstore.common.v1 import PublicKey as SigstorePublicKey
+    from sigstore_protobuf_specs.dev.sigstore.common.v1 import PublicKeyDetails
 from sigstore.models import Bundle
-from sigstore_protobuf_specs.dev.sigstore.common.v1 import PublicKey as SigstorePublicKey
-from sigstore_protobuf_specs.dev.sigstore.common.v1 import PublicKeyDetails
 
 from tlog.immutable import ImmutableLogAdapter
 from .oci_mirror import OciBundleMirror
@@ -451,7 +456,10 @@ class SigstoreLogAdapter(ImmutableLogAdapter):
 
     @classmethod
     def _log_entry_from_raw_entry(cls, log_id: str, raw_entry: dict[str, Any]) -> LogEntry:
-        return LogEntry._from_response(cls._wrapped_raw_entry_response(log_id, raw_entry))
+        wrapped = cls._wrapped_raw_entry_response(log_id, raw_entry)
+        if hasattr(LogEntry, "_from_v1_response"):
+            return LogEntry._from_v1_response(wrapped)
+        return LogEntry._from_response(wrapped)
 
     @classmethod
     def _checkpoint_public_key_details(cls, public_key: Any) -> PublicKeyDetails:

@@ -21,7 +21,11 @@ from threading import Lock
 
 from sigstore._internal.fulcio.client import FulcioClient
 from sigstore._internal.rekor.client import RekorClient
-from sigstore._internal.trust import TrustedRoot
+try:
+    from sigstore.models import ClientTrustConfig, TrustedRoot
+except ImportError:
+    ClientTrustConfig = None  # type: ignore[assignment]
+    from sigstore._internal.trust import TrustedRoot
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives import hashes
@@ -167,7 +171,17 @@ def sign_dsse_with_owner_key(
 
 def build_signing_context(rekor_url: Optional[str] = None) -> SigningContext:
     if not rekor_url or rekor_url == "https://rekor.sigstore.dev":
+        if ClientTrustConfig is not None and hasattr(SigningContext, "from_trust_config"):
+            return SigningContext.from_trust_config(ClientTrustConfig.production())
         return SigningContext.production()
+
+    if ClientTrustConfig is not None and hasattr(SigningContext, "from_trust_config"):
+        trust_config = ClientTrustConfig.production()
+        return SigningContext(
+            fulcio=trust_config.signing_config.get_fulcio(),
+            rekor=RekorClient(rekor_url),
+            trusted_root=trust_config.trusted_root,
+        )
 
     return SigningContext(
         fulcio=FulcioClient.production(),
