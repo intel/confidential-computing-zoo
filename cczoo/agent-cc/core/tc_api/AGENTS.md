@@ -13,7 +13,7 @@
 - This file lives in `tc_api/`, one of several top-level packages in the monorepo.
 - Standalone package at repo root: `tlog/`.
 - Trust service: `trust-service/` (attestation agent/CDH).
-- Workspace-level files at repo root: `deploy/`, `scripts/dev-up.sh`.
+- Shared operational scripts and configuration at repo root: `config/` (e.g. `config/dev-up.sh`).
 - tc_api deployment files: `tc_api/Dockerfile`, `tc_api/docker-compose.yml`.
 
 ## Architecture
